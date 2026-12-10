@@ -33,10 +33,14 @@ class Store extends ChangeNotifier {
       }
     }
 
-    profiles.addAll(list('profiles')
-        .map((e) => SshProfile.fromJson(Map<String, dynamic>.from(e))));
+    profiles.addAll(
+      list(
+        'profiles',
+      ).map((e) => SshProfile.fromJson(Map<String, dynamic>.from(e))),
+    );
     keys.addAll(
-        list('keys').map((e) => StoredKey.fromJson(Map<String, dynamic>.from(e))));
+      list('keys').map((e) => StoredKey.fromJson(Map<String, dynamic>.from(e))),
+    );
     final kh = _prefs.getString('knownHosts');
     if (kh != null) {
       knownHosts.addAll(Map<String, String>.from(jsonDecode(kh)));
@@ -45,7 +49,9 @@ class Store extends ChangeNotifier {
 
   void _saveProfiles() {
     _prefs.setString(
-        'profiles', jsonEncode(profiles.map((p) => p.toJson()).toList()));
+      'profiles',
+      jsonEncode(profiles.map((p) => p.toJson()).toList()),
+    );
     notifyListeners();
   }
 
@@ -61,7 +67,11 @@ class Store extends ChangeNotifier {
       id == null ? null : keys.where((k) => k.id == id).firstOrNull;
 
   List<String> get groups {
-    final g = profiles.map((p) => p.group).where((g) => g.isNotEmpty).toSet().toList();
+    final g = profiles
+        .map((p) => p.group)
+        .where((g) => g.isNotEmpty)
+        .toSet()
+        .toList();
     g.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return g;
   }
@@ -104,7 +114,11 @@ class Store extends ChangeNotifier {
   Future<void> savePassword(String profileId, String password) =>
       _secure.write(key: 'pw:$profileId', value: password);
 
-  Future<void> saveKey(StoredKey k, {required String pem, String? passphrase}) async {
+  Future<void> saveKey(
+    StoredKey k, {
+    required String pem,
+    String? passphrase,
+  }) async {
     await _secure.write(key: 'key:${k.id}', value: pem);
     if (passphrase != null && passphrase.isNotEmpty) {
       await _secure.write(key: 'kp:${k.id}', value: passphrase);
@@ -150,5 +164,13 @@ class Store extends ChangeNotifier {
     knownHosts.remove(hostPort);
     _prefs.setString('knownHosts', jsonEncode(knownHosts));
     notifyListeners();
+  }
+
+  /// Last folder visited in SFTP for a host, so reopening picks up where you left.
+  String? sftpPathFor(String profileId) =>
+      _prefs.getString('sftpPath:$profileId');
+
+  void rememberSftpPath(String profileId, String path) {
+    _prefs.setString('sftpPath:$profileId', path);
   }
 }

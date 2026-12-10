@@ -1,7 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabby/models/profile.dart';
 import 'package:nabby/services/keys.dart';
+import 'package:nabby/services/session.dart';
+import 'package:nabby/services/settings.dart';
+import 'package:nabby/services/store.dart';
 import 'package:nabby/services/tabby_import.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('quick connect parsing', () {
@@ -15,9 +19,11 @@ void main() {
   });
 
   test('profile json roundtrip', () {
-    final p = SshProfile(host: 'h', user: 'u', forwards: [
-      PortForward(type: ForwardType.dynamic, port: 1080),
-    ]);
+    final p = SshProfile(
+      host: 'h',
+      user: 'u',
+      forwards: [PortForward(type: ForwardType.dynamic, port: 1080)],
+    );
     final q = SshProfile.fromJson(p.toJson());
     expect(q.id, p.id);
     expect(q.forwards.single.type, ForwardType.dynamic);
@@ -67,10 +73,44 @@ profiles:
   test('ed25519 key generation roundtrip', () {
     final k = KeyTools.generateEd25519('test@nabby');
     expect(k.publicLine, startsWith('ssh-ed25519 '));
-    expect(KeyTools.validate(k.pem), k.publicLine.replaceFirst(' test@nabby', ''));
+    expect(
+      KeyTools.validate(k.pem),
+      k.publicLine.replaceFirst(' test@nabby', ''),
+    );
     final enc = KeyTools.generateEd25519('x', passphrase: 'secret');
     expect(KeyTools.isEncrypted(enc.pem), isTrue);
-    expect(() => KeyTools.validate(enc.pem, passphrase: 'wrong'), throwsA(anything));
-    expect(KeyTools.validate(enc.pem, passphrase: 'secret'), startsWith('ssh-ed25519 '));
+    expect(
+      () => KeyTools.validate(enc.pem, passphrase: 'wrong'),
+      throwsA(anything),
+    );
+    expect(
+      KeyTools.validate(enc.pem, passphrase: 'secret'),
+      startsWith('ssh-ed25519 '),
+    );
+  });
+
+  test('sftp tab is reused per host and remembers its folder', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final store = Store(prefs);
+    final settings = AppSettings(prefs);
+    final manager = SessionManager(store, settings);
+    final profile = SshProfile(host: 'example.com', user: 'me');
+
+    final first = manager.openSftp(profile);
+    expect(first.state, SessionState.connecting);
+    expect(manager.sessions, [first]);
+
+    first.rememberPath('/var/log');
+    final second = manager.openSftp(profile);
+    expect(second, same(first));
+    expect(manager.sessions.length, 1);
+    expect(second.path, '/var/log');
+
+    store.rememberSftpPath(profile.id, '/srv/app');
+    expect(store.sftpPathFor(profile.id), '/srv/app');
+
+    await manager.closeSession(first);
+    expect(manager.sessions, isEmpty);
   });
 }

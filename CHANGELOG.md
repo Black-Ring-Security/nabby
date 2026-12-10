@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- SFTP now opens as a workspace tab (next to terminal tabs) and remembers the last folder per host, even after the app restarts
+- Back button closes SFTP instead of navigating up a folder; an explicit Up button stays on the breadcrumb bar
+- Terminal selection mode: select and copy text by long-press/drag without the keyboard resizing the screen. Copy / Select all / Done bar, plus a SEL key on the extra keys row
+- Fixed SFTP connection and file-handle leaks on retry and failed transfers
+- Downloads now go straight to `Download/Nabby` on Android 10+ instead of asking where to save every time, and large downloads stream to disk instead of being loaded into memory (Android 9 and older still use the system save dialog)
+
 ## 1.0.0
 
 First release.
