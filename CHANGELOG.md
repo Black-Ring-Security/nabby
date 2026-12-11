@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - Local Terminal: embedded Termux-style shell on the phone (PTY + extra keys), without touching SSH sessions
 - Linux env: one-tap Ubuntu login inside Nabby (`proot-distro login ubuntu` equivalent), with an on-demand installer for the embedded Ubuntu library

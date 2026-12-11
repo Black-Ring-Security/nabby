@@ -1,0 +1,1 @@
+Local Terminal (Termux-style on-device shell) and Linux env: one-tap embedded Ubuntu via proot. SFTP tabs, text selection mode, and direct streamed downloads to Download/Nabby.
