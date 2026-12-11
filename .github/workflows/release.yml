@@ -104,7 +104,7 @@ jobs:
           serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
           packageName: com.blackringsecurity.nabby
           releaseFiles: dist/Nabby-*.aab
-          tracks: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'production' }}
+          track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'production' }}
           status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
           changesNotSentForReview: true
@@ -117,7 +117,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ env.PLAY_JSON }}
           packageName: com.blackringsecurity.nabby
           releaseFiles: dist/Nabby-*.aab
-          tracks: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'production' }}
+          track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'production' }}
           status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
           changesNotSentForReview: true
