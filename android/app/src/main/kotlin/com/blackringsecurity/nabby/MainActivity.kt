@@ -69,6 +69,8 @@ class MainActivity : FlutterActivity() {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getAbi" -> result.success(primaryAbi())
+                    "getNativeLibraryDir" ->
+                        result.success(applicationInfo.nativeLibraryDir)
                     "chmodX" -> {
                         val path = call.argument<String>("path")
                         if (path == null) {

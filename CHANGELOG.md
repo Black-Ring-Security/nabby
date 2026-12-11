@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3
+
+- Ship proot/loader as `jniLibs` (`libproot.so`) so Android 10+ can exec them
+- Set `PROOT_LOADER` + `useLegacyPackaging`; only the Ubuntu rootfs is downloaded
+- Local Terminal uses `HOME=~` style prompt; SSH unchanged
+
 ## 1.1.2
 
 - Linux env: extract Ubuntu with Dart archive (fixes busybox `Permission denied`)

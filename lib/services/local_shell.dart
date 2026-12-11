@@ -103,35 +103,42 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         arguments = argv.skip(1).toList();
         workingDirectory = env.homeDir.path;
         environment = {
-          'PROOT_TMP_DIR': '${env.root.path}/tmp',
-          'PROOT_L2S_DIR': '${env.root.path}/l2s',
-          'LD_LIBRARY_PATH': '${env.root.path}/prefix/lib',
+          ...env.prootHostEnv(),
           'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
-          'HOME': env.homeDir.path,
-          'TMPDIR': '${env.root.path}/tmp',
         };
         await Directory('${env.root.path}/tmp').create(recursive: true);
         await Directory('${env.root.path}/l2s').create(recursive: true);
         _log('● Linux env · Ubuntu (proot)');
-        _log('  HOME=\$HOME  (${env.displayPath(env.homeDir.path)})');
+        _log('  HOME=~  (${env.displayPath(env.homeDir.path)})');
+        _log('  proot: ${env.prootBin.path.split('/').last}');
         _log('  equivalent to: proot-distro login ubuntu');
       } else {
         executable = Platform.isAndroid
             ? '/system/bin/sh'
             : (Platform.environment['SHELL'] ?? 'bash');
-        arguments = const [];
+        // Start an interactive shell with ~ prompt under app $HOME.
+        if (linuxEnv?.homePath == null) {
+          await linuxEnv?.refresh();
+        }
         final home = linuxEnv?.homePath ?? Directory.systemTemp.path;
+        arguments = Platform.isAndroid
+            ? [
+                '-c',
+                'cd "\$HOME" 2>/dev/null; export PS1=\'~ \$ \'; exec /system/bin/sh',
+              ]
+            : const [];
         workingDirectory = home;
         environment = {
           'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
           'HOME': home,
+          'PS1': '~ \$ ',
           'PATH': Platform.isAndroid
               ? '/system/bin:/system/xbin:/vendor/bin'
               : (Platform.environment['PATH'] ?? '/usr/bin:/bin'),
         };
         _log('● Local Terminal');
         _log('  shell: $executable');
-        _log('  HOME=\$HOME');
+        _log('  HOME=~');
       }
 
       final pty = Pty.start(
