@@ -42,7 +42,7 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Remove Ubuntu?'),
         content: const Text(
-          'This deletes the embedded Ubuntu rootfs from Nabby storage. '
+          'This deletes the embedded Ubuntu rootfs from \$HOME/linux. '
           'SSH hosts and keys are not touched.',
         ),
         actions: [
@@ -72,7 +72,6 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
   @override
   Widget build(BuildContext context) {
     final env = context.watch<SessionManager>().linuxEnv;
-    // Re-watch by listening to the service itself.
     return ListenableBuilder(
       listenable: env,
       builder: (context, _) {
@@ -127,7 +126,7 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
                     Text(
                       'Run Ubuntu inside Nabby with a private proot environment '
                       '(same idea as Termux `proot-distro login ubuntu`). '
-                      'SSH sessions stay separate.',
+                      'Files live under \$HOME/linux. SSH sessions stay separate.',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color: cs.onSurfaceVariant,
                           ),
@@ -137,6 +136,10 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
               ),
               const SizedBox(height: 20),
               _StatusTile(env: env),
+              if (env.steps.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _RequirementsList(steps: env.steps),
+              ],
               if (installing) ...[
                 const SizedBox(height: 16),
                 Text(env.progressLabel),
@@ -171,8 +174,9 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
                 ),
               const SizedBox(height: 12),
               Text(
-                'First install downloads Ubuntu + proot into Nabby app storage '
-                '(~200–400 MB depending on ABI). Nothing is written outside the app.',
+                'First install downloads Ubuntu + proot into \$HOME/linux '
+                '(~200–400 MB depending on ABI). Cached files resume and keep '
+                'their checkmarks. Nothing is written outside the app home.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: cs.outline,
                     ),
@@ -198,6 +202,67 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _RequirementsList extends StatelessWidget {
+  const _RequirementsList({required this.steps});
+  final List<LinuxInstallStep> steps;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Requirements',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+        ),
+        const SizedBox(height: 4),
+        for (final step in steps)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Icon(
+                  switch (step.state) {
+                    LinuxInstallStepState.done ||
+                    LinuxInstallStepState.skipped =>
+                      Icons.check_circle,
+                    LinuxInstallStepState.running => Icons.downloading,
+                    LinuxInstallStepState.failed => Icons.error_outline,
+                    LinuxInstallStepState.pending =>
+                      Icons.radio_button_unchecked,
+                  },
+                  size: 20,
+                  color: switch (step.state) {
+                    LinuxInstallStepState.done ||
+                    LinuxInstallStepState.skipped =>
+                      Colors.green,
+                    LinuxInstallStepState.running => Colors.amber,
+                    LinuxInstallStepState.failed => cs.error,
+                    LinuxInstallStepState.pending => cs.outline,
+                  },
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    step.label,
+                    style: TextStyle(
+                      color: step.state == LinuxInstallStepState.pending
+                          ? cs.onSurfaceVariant
+                          : cs.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -237,8 +302,8 @@ class _StatusTile extends StatelessWidget {
       title: Text(label),
       subtitle: Text(
         env.isReady
-            ? 'Tap Open to run: proot-distro login ubuntu'
-            : 'Install once, then launch with one tap',
+            ? 'Stored in \$HOME/linux · tap Open for proot-distro login ubuntu'
+            : 'Install once (resumable). SSH is never modified.',
       ),
     );
   }

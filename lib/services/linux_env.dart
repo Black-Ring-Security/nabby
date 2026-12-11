@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:convert/convert.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -14,16 +15,31 @@ import 'deb_extract.dart';
 /// Status of the embedded Ubuntu (proot-distro style) environment.
 enum LinuxEnvStatus { checking, missing, installing, ready, failed }
 
-/// Manages Nabby's embedded Ubuntu rootfs + proot under app-private storage.
+/// One installable / downloadable requirement shown with a checkbox.
+enum LinuxInstallStepState { pending, running, done, skipped, failed }
+
+class LinuxInstallStep {
+  LinuxInstallStep({
+    required this.id,
+    required this.label,
+    this.state = LinuxInstallStepState.pending,
+  });
+
+  final String id;
+  final String label;
+  LinuxInstallStepState state;
+}
+
+/// Manages Nabby's embedded Ubuntu rootfs + proot under app `$HOME`.
 ///
-/// Layout (mirrors Termux proot-distro):
+/// Layout:
 /// ```
-/// <files>/linux/
+/// $HOME/linux/
 ///   prefix/bin/proot
 ///   prefix/bin/busybox
 ///   prefix/lib/…
 ///   rootfs/ubuntu/   # extracted Ubuntu noble
-///   cache/           # downloaded debs + tarballs
+///   cache/           # downloaded debs + tarballs (resumable)
 /// ```
 class LinuxEnvService extends ChangeNotifier {
   LinuxEnvService();
@@ -77,12 +93,34 @@ class LinuxEnvService extends ChangeNotifier {
     },
   };
 
+  static const packageSteps = [
+    'busybox',
+    'libtalloc',
+    'libandroid-shmem',
+    'proot',
+  ];
+
   LinuxEnvStatus status = LinuxEnvStatus.checking;
   String? error;
   String progressLabel = '';
   double progress = 0;
   String? abi;
+  Directory? _home;
   Directory? _root;
+  final List<LinuxInstallStep> steps = [];
+
+  /// App private home directory (shown as `$HOME` in the UI).
+  Directory get homeDir => _home!;
+
+  /// Resolved `$HOME` path when [refresh] has run; otherwise null.
+  String? get homePath => _home?.path;
+
+  /// Test-only: set `$HOME` without touching path_provider / platform channels.
+  @visibleForTesting
+  void debugSetHomeForTest(Directory home) {
+    _home = home;
+    _root = Directory('${home.path}/linux');
+  }
 
   Directory get root => _root!;
   Directory get prefixDir => Directory('${root.path}/prefix');
@@ -96,26 +134,86 @@ class LinuxEnvService extends ChangeNotifier {
 
   bool get isReady => status == LinuxEnvStatus.ready;
 
+  /// Rewrites absolute app paths to `$HOME/…` for user-facing messages.
+  String displayPath(String absolute) {
+    final home = _home;
+    if (home == null) return absolute;
+    final prefix = home.path;
+    if (absolute == prefix || absolute.startsWith('$prefix/')) {
+      return '\$HOME${absolute.substring(prefix.length)}';
+    }
+    return absolute;
+  }
+
+  void _resetSteps() {
+    steps
+      ..clear()
+      ..addAll([
+        for (final name in packageSteps)
+          LinuxInstallStep(id: name, label: 'Package · $name'),
+        LinuxInstallStep(id: 'ubuntu-download', label: 'Ubuntu rootfs download'),
+        LinuxInstallStep(id: 'ubuntu-extract', label: 'Extract Ubuntu'),
+      ]);
+  }
+
+  void _setStep(String id, LinuxInstallStepState state) {
+    for (final s in steps) {
+      if (s.id == id) {
+        s.state = state;
+        break;
+      }
+    }
+    notifyListeners();
+  }
+
   Future<void> refresh() async {
     status = LinuxEnvStatus.checking;
     error = null;
     notifyListeners();
     try {
-      final support = await getApplicationSupportDirectory();
-      _root = Directory('${support.path}/linux');
+      // `$HOME` = app support dir; linux lives under `$HOME/linux`.
+      _home = await getApplicationSupportDirectory();
+      _root = Directory('${_home!.path}/linux');
       abi = await _detectAbi();
+      _resetSteps();
+      await _markCachedSteps();
       if (await markerFile.exists() &&
           await Directory('${rootfsDir.path}/etc').exists() &&
           await prootBin.exists()) {
         status = LinuxEnvStatus.ready;
+        for (final s in steps) {
+          s.state = LinuxInstallStepState.done;
+        }
       } else {
         status = LinuxEnvStatus.missing;
       }
     } catch (e) {
       status = LinuxEnvStatus.failed;
-      error = e.toString();
+      error = _friendlyError(e);
     }
     notifyListeners();
+  }
+
+  Future<void> _markCachedSteps() async {
+    final arch = abi ?? await _detectAbi();
+    for (final name in packageSteps) {
+      final deb = File('${cacheDir.path}/$name-$arch.deb');
+      if (await deb.exists() && await deb.length() > 0) {
+        _setStep(name, LinuxInstallStepState.done);
+      }
+    }
+    final tarball = File(
+      '${cacheDir.path}/ubuntu-$_ubuntuCodename-$arch.tar.xz',
+    );
+    if (await tarball.exists()) {
+      final expected = _rootfsSha256[arch];
+      if (expected != null && await _fileSha256(tarball) == expected) {
+        _setStep('ubuntu-download', LinuxInstallStepState.done);
+      }
+    }
+    if (await Directory('${rootfsDir.path}/etc').exists()) {
+      _setStep('ubuntu-extract', LinuxInstallStepState.done);
+    }
   }
 
   Future<String> _detectAbi() async {
@@ -123,11 +221,6 @@ class LinuxEnvService extends ChangeNotifier {
       final v = await _channel.invokeMethod<String>('getAbi');
       if (v != null && _rootfsUrls.containsKey(v)) return v;
     } catch (_) {}
-    if (Platform.isAndroid) {
-      // Last resort guess from environment.
-      final abiList = Platform.environment['ANDROID_RUNTIME_ROOT'];
-      if (abiList != null) {/* ignore */}
-    }
     return 'aarch64';
   }
 
@@ -141,7 +234,28 @@ class LinuxEnvService extends ChangeNotifier {
     }
   }
 
-  /// Installs proot stack + Ubuntu rootfs into app storage.
+  Future<void> _chmodTree(String path) async {
+    try {
+      await _channel.invokeMethod('chmodTree', {'path': path});
+      return;
+    } catch (_) {}
+    final dir = Directory(path);
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        await _chmodX(entity.path);
+      }
+    }
+  }
+
+  String _friendlyError(Object e) {
+    final raw = e.toString();
+    final home = _home?.path;
+    if (home == null || home.isEmpty) return raw;
+    return raw.split(home).join('\$HOME');
+  }
+
+  /// Installs proot stack + Ubuntu rootfs into `$HOME/linux`.
   Future<void> install({http.Client? client}) async {
     final httpClient = client ?? http.Client();
     status = LinuxEnvStatus.installing;
@@ -151,11 +265,16 @@ class LinuxEnvService extends ChangeNotifier {
     notifyListeners();
     try {
       await refresh();
-      if (_root == null) throw StateError('linux root not initialized');
+      if (_root == null || _home == null) {
+        throw StateError('linux home not initialized');
+      }
       final arch = abi ?? await _detectAbi();
       if (!_rootfsUrls.containsKey(arch)) {
         throw StateError('Unsupported CPU architecture: $arch');
       }
+
+      _resetSteps();
+      await _markCachedSteps();
 
       await prefixDir.create(recursive: true);
       await cacheDir.create(recursive: true);
@@ -163,19 +282,18 @@ class LinuxEnvService extends ChangeNotifier {
       await Directory('${root.path}/tmp').create(recursive: true);
 
       // 1) Termux packages → private prefix (proot + libs + busybox)
-      final packages = [
-        'busybox',
-        'libtalloc',
-        'libandroid-shmem',
-        'proot',
-      ];
-      for (var i = 0; i < packages.length; i++) {
-        final name = packages[i];
+      for (var i = 0; i < packageSteps.length; i++) {
+        final name = packageSteps[i];
         progressLabel = 'Installing $name…';
-        progress = 0.05 + (i / packages.length) * 0.25;
+        progress = 0.05 + (i / packageSteps.length) * 0.25;
+        _setStep(name, LinuxInstallStepState.running);
         notifyListeners();
         await _installDeb(name, arch, httpClient);
+        _setStep(name, LinuxInstallStepState.done);
       }
+
+      await _chmodTree(binDir.path);
+      await _chmodTree(libDir.path);
 
       if (!await prootBin.exists()) {
         throw StateError('proot binary missing after package install');
@@ -183,12 +301,13 @@ class LinuxEnvService extends ChangeNotifier {
       await _chmodX(prootBin.path);
       if (await busyboxBin.exists()) await _chmodX(busyboxBin.path);
 
-      // 2) Ubuntu rootfs
+      // 2) Ubuntu rootfs (resumable download + Dart extract — no busybox tar)
       final tarball = File(
         '${cacheDir.path}/ubuntu-$_ubuntuCodename-$arch.tar.xz',
       );
       progressLabel = 'Downloading Ubuntu $_ubuntuCodename…';
       progress = 0.35;
+      _setStep('ubuntu-download', LinuxInstallStepState.running);
       notifyListeners();
       await _downloadFile(
         _rootfsUrls[arch]!,
@@ -200,11 +319,14 @@ class LinuxEnvService extends ChangeNotifier {
           notifyListeners();
         },
       );
+      _setStep('ubuntu-download', LinuxInstallStepState.done);
 
       progressLabel = 'Extracting Ubuntu…';
       progress = 0.82;
+      _setStep('ubuntu-extract', LinuxInstallStepState.running);
       notifyListeners();
       await _extractRootfs(tarball);
+      _setStep('ubuntu-extract', LinuxInstallStepState.done);
 
       await markerFile.writeAsString(
         jsonEncode({
@@ -212,6 +334,7 @@ class LinuxEnvService extends ChangeNotifier {
           'codename': _ubuntuCodename,
           'abi': arch,
           'prootDistro': _prootDistroVersion,
+          'home': '\$HOME/linux',
           'installedAt': DateTime.now().toUtc().toIso8601String(),
         }),
       );
@@ -222,8 +345,13 @@ class LinuxEnvService extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       status = LinuxEnvStatus.failed;
-      error = e.toString();
+      error = _friendlyError(e);
       progressLabel = 'Failed';
+      for (final s in steps) {
+        if (s.state == LinuxInstallStepState.running) {
+          s.state = LinuxInstallStepState.failed;
+        }
+      }
       notifyListeners();
       rethrow;
     } finally {
@@ -242,8 +370,21 @@ class LinuxEnvService extends ChangeNotifier {
     final deb = File('${cacheDir.path}/$name-$arch.deb');
     await _downloadFile(url, deb, client: client);
     await DebExtract.extractToPrefix(deb, prefixDir);
+    await _chmodTree(binDir.path);
   }
 
+  Future<String> _fileSha256(File file) async {
+    final digest = AccumulatorSink<Digest>();
+    final hash = sha256.startChunkedConversion(digest);
+    await for (final chunk in file.openRead()) {
+      hash.add(chunk);
+    }
+    hash.close();
+    return digest.events.single.toString();
+  }
+
+  /// Downloads [url] to [dest], skipping when checksum matches and resuming
+  /// partial `.partial` files via HTTP Range when the server allows it.
   Future<void> _downloadFile(
     String url,
     File dest, {
@@ -251,84 +392,145 @@ class LinuxEnvService extends ChangeNotifier {
     required http.Client client,
     void Function(double progress)? onProgress,
   }) async {
+    if (await dest.exists()) {
+      if (expectedSha256 != null) {
+        try {
+          if (await _fileSha256(dest) == expectedSha256) {
+            onProgress?.call(1);
+            return;
+          }
+        } catch (_) {}
+        await dest.delete();
+      } else if (await dest.length() > 1024) {
+        // Debs without checksum: keep non-empty cache.
+        onProgress?.call(1);
+        return;
+      }
+    }
+
+    final partial = File('${dest.path}.partial');
+    var existing = 0;
+    if (await partial.exists()) {
+      existing = await partial.length();
+    }
+
     final req = http.Request('GET', Uri.parse(url));
+    if (existing > 0) {
+      req.headers['Range'] = 'bytes=$existing-';
+    }
     final res = await client.send(req);
-    if (res.statusCode != 200) {
+
+    var append = false;
+    if (res.statusCode == 206) {
+      append = existing > 0;
+    } else if (res.statusCode == 200) {
+      // Full body — restart partial.
+      existing = 0;
+      append = false;
+      if (await partial.exists()) await partial.delete();
+    } else if (res.statusCode == 416 && existing > 0) {
+      await partial.rename(dest.path);
+      if (expectedSha256 != null) {
+        final got = await _fileSha256(dest);
+        if (got != expectedSha256) {
+          await dest.delete();
+          throw StateError(
+            'Checksum mismatch for ${displayPath(dest.path)}\n'
+            'expected $expectedSha256\ngot $got',
+          );
+        }
+      }
+      onProgress?.call(1);
+      return;
+    } else {
       throw StateError('Download failed (${res.statusCode}): $url');
     }
-    final total = res.contentLength ?? 0;
-    final sink = dest.openWrite();
-    var received = 0;
-    final digest = AccumulatorSink<Digest>();
-    final hash = sha256.startChunkedConversion(digest);
+
+    final totalHeader = res.contentLength ?? 0;
+    final total = append && totalHeader > 0
+        ? existing + totalHeader
+        : totalHeader;
+    final sink = partial.openWrite(
+      mode: append ? FileMode.append : FileMode.write,
+    );
+    var received = existing;
     try {
       await for (final chunk in res.stream) {
         sink.add(chunk);
-        hash.add(chunk);
         received += chunk.length;
         if (total > 0) onProgress?.call(received / total);
       }
       await sink.close();
-      hash.close();
+
+      if (await dest.exists()) await dest.delete();
+      await partial.rename(dest.path);
+
       if (expectedSha256 != null) {
-        final got = digest.events.single.toString();
+        final got = await _fileSha256(dest);
         if (got != expectedSha256) {
           await dest.delete();
           throw StateError(
-            'Checksum mismatch for ${dest.path}\nexpected $expectedSha256\ngot $got',
+            'Checksum mismatch for ${displayPath(dest.path)}\n'
+            'expected $expectedSha256\ngot $got',
           );
         }
       }
-    } catch (_) {
+      onProgress?.call(1);
+    } catch (e) {
       try {
         await sink.close();
       } catch (_) {}
+      // Keep .partial so the next attempt can resume.
       rethrow;
     }
   }
 
+  /// Extracts Ubuntu with the Dart `archive` package (no native busybox tar).
+  /// Avoids Android "Permission denied" when spawning Termux busybox.
   Future<void> _extractRootfs(File tarball) async {
     if (await rootfsDir.exists()) {
       await rootfsDir.delete(recursive: true);
     }
     await rootfsDir.create(recursive: true);
 
-    ProcessResult result;
-    if (await busyboxBin.exists()) {
-      result = await Process.run(busyboxBin.path, [
-        'tar',
-        '-xJf',
+    final staging = Directory('${root.path}/rootfs/_extract');
+    if (await staging.exists()) await staging.delete(recursive: true);
+    await staging.create(recursive: true);
+
+    try {
+      await extractFileToDisk(
         tarball.path,
-        '-C',
-        rootfsDir.path,
-      ], environment: {
-        'LD_LIBRARY_PATH': libDir.path,
-      });
-    } else {
-      result = await Process.run('tar', [
-        '-xJf',
-        tarball.path,
-        '-C',
-        rootfsDir.path,
-      ]);
-    }
-    if (result.exitCode != 0) {
-      final err = '${result.stderr}'.trim();
+        staging.path,
+        throwOnError: true,
+      );
+    } catch (e) {
       throw StateError(
-        err.isEmpty ? 'Extract failed (exit ${result.exitCode})' : err,
+        'Extract failed for ${displayPath(tarball.path)}: ${_friendlyError(e)}',
       );
     }
-    if (!await Directory('${rootfsDir.path}/etc').exists()) {
-      final kids = rootfsDir.listSync().whereType<Directory>().toList();
+
+    // proot-distro tarballs often wrap a single top-level folder.
+    Directory source = staging;
+    if (!await Directory('${staging.path}/etc').exists()) {
+      final kids = staging
+          .listSync()
+          .whereType<Directory>()
+          .where((d) => !d.path.endsWith('/.') && !d.path.endsWith('/..'))
+          .toList();
       if (kids.length == 1 &&
           await Directory('${kids.first.path}/etc').exists()) {
-        final tmp = Directory('${root.path}/rootfs/_flatten');
-        if (await tmp.exists()) await tmp.delete(recursive: true);
-        await kids.first.rename(tmp.path);
-        await rootfsDir.delete(recursive: true);
-        await tmp.rename(rootfsDir.path);
+        source = kids.first;
       }
     }
+
+    if (await rootfsDir.exists()) await rootfsDir.delete(recursive: true);
+    await source.rename(rootfsDir.path);
+    if (await staging.exists()) {
+      try {
+        await staging.delete(recursive: true);
+      } catch (_) {}
+    }
+
     if (!await Directory('${rootfsDir.path}/etc').exists()) {
       throw StateError(
         'Ubuntu rootfs looks incomplete (no /etc). Try reinstalling.',
@@ -346,6 +548,7 @@ class LinuxEnvService extends ChangeNotifier {
     error = null;
     progress = 0;
     progressLabel = '';
+    _resetSteps();
     notifyListeners();
   }
 

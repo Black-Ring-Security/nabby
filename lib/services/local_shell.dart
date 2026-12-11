@@ -101,34 +101,37 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         final argv = env.loginArgv();
         executable = argv.first;
         arguments = argv.skip(1).toList();
-        workingDirectory = env.root.path;
+        workingDirectory = env.homeDir.path;
         environment = {
           'PROOT_TMP_DIR': '${env.root.path}/tmp',
           'PROOT_L2S_DIR': '${env.root.path}/l2s',
           'LD_LIBRARY_PATH': '${env.root.path}/prefix/lib',
           'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
-          'HOME': env.root.path,
+          'HOME': env.homeDir.path,
           'TMPDIR': '${env.root.path}/tmp',
         };
         await Directory('${env.root.path}/tmp').create(recursive: true);
         await Directory('${env.root.path}/l2s').create(recursive: true);
         _log('● Linux env · Ubuntu (proot)');
+        _log('  HOME=\$HOME  (${env.displayPath(env.homeDir.path)})');
         _log('  equivalent to: proot-distro login ubuntu');
       } else {
         executable = Platform.isAndroid
             ? '/system/bin/sh'
             : (Platform.environment['SHELL'] ?? 'bash');
         arguments = const [];
-        workingDirectory = Directory.systemTemp.path;
+        final home = linuxEnv?.homePath ?? Directory.systemTemp.path;
+        workingDirectory = home;
         environment = {
           'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
-          'HOME': workingDirectory,
+          'HOME': home,
           'PATH': Platform.isAndroid
               ? '/system/bin:/system/xbin:/vendor/bin'
               : (Platform.environment['PATH'] ?? '/usr/bin:/bin'),
         };
         _log('● Local Terminal');
         _log('  shell: $executable');
+        _log('  HOME=\$HOME');
       }
 
       final pty = Pty.start(
