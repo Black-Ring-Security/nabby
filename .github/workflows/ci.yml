@@ -26,6 +26,16 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+      # flutter_pty needs NDK + CMake; preinstall to avoid flaky mid-build SDK downloads.
+      - name: Install Android NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          for i in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "ndk;28.2.13676358" && break
+            echo "sdkmanager attempt $i failed — retrying…"
+            sleep 5
+          done
+
       # Pull requests have no access to the signing key, so this is debug-signed.
       - run: flutter build apk --release
 
