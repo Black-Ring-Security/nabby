@@ -37,7 +37,7 @@ flutter build appbundle --release
 git tag v1.0.0 && git push origin v1.0.0
 ```
 GitHub Actions يبني APK و AAB موقّعين وينشرهم في صفحة **Releases**.  
-إذا كان سر `PLAY_SERVICE_ACCOUNT_JSON` موجود، يرفع الـ AAB أيضاً إلى Google Play (مسودة على مسار production افتراضياً).
+إذا كانت متغيرات WIF (`PLAY_WORKLOAD_IDENTITY_PROVIDER` + `PLAY_SERVICE_ACCOUNT`) مضبوطة، يرفع الـ AAB إلى Google Play كمسودة على مسار **internal** افتراضياً (أكثر موثوقية عبر الـ API من production حتى تكتمل متطلبات Console).
 
 التوقيع يقرأ من `android/key.properties` و `android/app/nabby-release.jks`.
 **خذ نسخة احتياطية منهم في مكان آمن ولا ترفعهم على GitHub.** (مستثنين في `.gitignore`.)
