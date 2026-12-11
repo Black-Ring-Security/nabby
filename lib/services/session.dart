@@ -15,10 +15,23 @@ import 'store.dart';
 
 enum SessionState { connecting, connected, disconnected, failed }
 
+/// Anything that lives in the workspace tab strip: a terminal or an SFTP tab.
+abstract class SessionTab extends ChangeNotifier {
+  SessionTab(this.profile);
+
+  final SshProfile profile;
+  String get title;
+  SessionState state = SessionState.connecting;
+}
+
 /// One terminal tab: an SSH shell rendered by xterm, plus its port forwards.
-class TerminalSession extends ChangeNotifier {
-  TerminalSession({required this.profile, required this.store, required this.settings})
-      : terminal = Terminal(maxLines: settings.scrollback) {
+class TerminalSession extends SessionTab {
+  TerminalSession({
+    required SshProfile profile,
+    required this.store,
+    required this.settings,
+  }) : terminal = Terminal(maxLines: settings.scrollback),
+       super(profile) {
     controller = TerminalController();
     terminal.onOutput = _onInput;
     terminal.onResize = (w, h, pw, ph) {
@@ -33,13 +46,11 @@ class TerminalSession extends ChangeNotifier {
     };
   }
 
-  final SshProfile profile;
   final Store store;
   final AppSettings settings;
   final Terminal terminal;
   late final TerminalController controller;
 
-  SessionState state = SessionState.connecting;
   String? remoteTitle;
   String? error;
   final List<String> activeForwards = [];
@@ -53,7 +64,9 @@ class TerminalSession extends ChangeNotifier {
   bool _closed = false;
 
   SSHClient? get client => _clients.isEmpty ? null : _clients.last;
-  String get title => remoteTitle?.isNotEmpty == true ? remoteTitle! : profile.displayName;
+  @override
+  String get title =>
+      remoteTitle?.isNotEmpty == true ? remoteTitle! : profile.displayName;
 
   void _log(String line) => terminal.write('\x1b[36m$line\x1b[0m\r\n');
 
@@ -111,7 +124,8 @@ class TerminalSession extends ChangeNotifier {
     final shell = _shell;
     if (shell == null) {
       // Enter on a dead session reconnects, like Tabby's "Press any key to reconnect".
-      if ((state == SessionState.disconnected || state == SessionState.failed) &&
+      if ((state == SessionState.disconnected ||
+              state == SessionState.failed) &&
           (data == '\r' || data == '\n')) {
         connect();
       }
@@ -137,8 +151,10 @@ class TerminalSession extends ChangeNotifier {
         return;
       }
       // Let the TerminalView lay out first so the PTY starts at the real size.
-      await WidgetsBinding.instance.endOfFrame
-          .timeout(const Duration(milliseconds: 500), onTimeout: () {});
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 500),
+        onTimeout: () {},
+      );
       final shell = await client!.shell(
         pty: SSHPtyConfig(
           type: profile.term.isEmpty ? 'xterm-256color' : profile.term,
@@ -148,14 +164,18 @@ class TerminalSession extends ChangeNotifier {
       );
       _shell = shell;
       shell.resizeTerminal(terminal.viewWidth, terminal.viewHeight);
-      _subs.add(shell.stdout
-          .cast<List<int>>()
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .listen(terminal.write));
-      _subs.add(shell.stderr
-          .cast<List<int>>()
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .listen(terminal.write));
+      _subs.add(
+        shell.stdout
+            .cast<List<int>>()
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .listen(terminal.write),
+      );
+      _subs.add(
+        shell.stderr
+            .cast<List<int>>()
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .listen(terminal.write),
+      );
       state = SessionState.connected;
       store.touchProfile(profile);
       notifyListeners();
@@ -182,7 +202,9 @@ class TerminalSession extends ChangeNotifier {
   }
 
   static String _describe(Object e) {
-    if (e is SocketException) return 'Connection failed: ${e.osError?.message ?? e.message}';
+    if (e is SocketException) {
+      return 'Connection failed: ${e.osError?.message ?? e.message}';
+    }
     if (e is TimeoutException) return 'Connection timed out';
     if (e is SSHAuthFailError) return 'Authentication failed';
     if (e is SSHAuthAbortError) return 'Authentication aborted';
@@ -196,11 +218,14 @@ class TerminalSession extends ChangeNotifier {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
       BackgroundKeepAlive.notify(
-          'Disconnected from ${profile.displayName}',
-          e != null ? _describe(e) : 'The SSH session was closed');
+        'Disconnected from ${profile.displayName}',
+        e != null ? _describe(e) : 'The SSH session was closed',
+      );
     }
     _shell = null;
-    terminal.write('\r\n\x1b[33m● Session closed${e != null ? ': ${_describe(e)}' : ''}\x1b[0m\r\n');
+    terminal.write(
+      '\r\n\x1b[33m● Session closed${e != null ? ': ${_describe(e)}' : ''}\x1b[0m\r\n',
+    );
     terminal.write('\x1b[36mPress Enter to reconnect\x1b[0m\r\n');
     _teardown();
     notifyListeners();
@@ -216,8 +241,14 @@ class TerminalSession extends ChangeNotifier {
             _localServers.add(server);
             server.listen((socket) async {
               try {
-                final channel = await c.forwardLocal(f.targetAddress, f.targetPort);
-                channel.stream.cast<List<int>>().pipe(socket).catchError((_) {});
+                final channel = await c.forwardLocal(
+                  f.targetAddress,
+                  f.targetPort,
+                );
+                channel.stream
+                    .cast<List<int>>()
+                    .pipe(socket)
+                    .catchError((_) {});
                 socket.cast<List<int>>().pipe(channel.sink).catchError((_) {});
               } catch (_) {
                 socket.destroy();
@@ -229,15 +260,23 @@ class TerminalSession extends ChangeNotifier {
             _remoteForwards.add(fwd);
             fwd.connections.listen((channel) async {
               try {
-                final socket = await Socket.connect(f.targetAddress, f.targetPort);
-                channel.stream.cast<List<int>>().pipe(socket).catchError((_) {});
+                final socket = await Socket.connect(
+                  f.targetAddress,
+                  f.targetPort,
+                );
+                channel.stream
+                    .cast<List<int>>()
+                    .pipe(socket)
+                    .catchError((_) {});
                 socket.cast<List<int>>().pipe(channel.sink).catchError((_) {});
               } catch (_) {
                 channel.destroy();
               }
             });
           case ForwardType.dynamic:
-            _dynamicForwards.add(await c.forwardDynamic(bindHost: f.host, bindPort: f.port));
+            _dynamicForwards.add(
+              await c.forwardDynamic(bindHost: f.host, bindPort: f.port),
+            );
         }
         activeForwards.add(f.label);
         _log('Forwarding ${f.label}');
@@ -293,25 +332,80 @@ class TerminalSession extends ChangeNotifier {
   }
 }
 
-/// Holds all open terminal tabs, like Tabby's tab bar.
+/// One SFTP tab. The widget owns the connection; this object survives tab
+/// switches (and screen closes) so the browser reopens where you left it.
+class SftpSession extends SessionTab {
+  SftpSession(super.profile);
+
+  /// Last directory visited, restored when the tab is reopened.
+  String? path;
+  bool _closed = false;
+
+  @override
+  String get title => 'SFTP · ${profile.displayName}';
+
+  void updateState(SessionState s) {
+    if (_closed) return;
+    state = s;
+    notifyListeners();
+  }
+
+  void rememberPath(String p) => path = p;
+
+  @override
+  void dispose() {
+    _closed = true;
+    super.dispose();
+  }
+}
+
+/// Holds all open tabs (terminals and SFTP), like Tabby's tab bar.
 class SessionManager extends ChangeNotifier {
   SessionManager(this.store, this.settings);
 
   final Store store;
   final AppSettings settings;
-  final List<TerminalSession> sessions = [];
+  final List<SessionTab> sessions = [];
   int activeIndex = 0;
 
-  TerminalSession? get active =>
-      sessions.isEmpty ? null : sessions[activeIndex.clamp(0, sessions.length - 1)];
+  SessionTab? get active => sessions.isEmpty
+      ? null
+      : sessions[activeIndex.clamp(0, sessions.length - 1)];
+
+  TerminalSession? get activeTerminal {
+    final a = active;
+    return a is TerminalSession ? a : null;
+  }
 
   TerminalSession open(SshProfile profile) {
-    final s = TerminalSession(profile: profile, store: store, settings: settings);
+    final s = TerminalSession(
+      profile: profile,
+      store: store,
+      settings: settings,
+    );
     s.addListener(notifyListeners);
     sessions.add(s);
     activeIndex = sessions.length - 1;
     notifyListeners();
     s.connect();
+    return s;
+  }
+
+  /// Opens an SFTP tab, or brings back the existing one for this host.
+  SftpSession openSftp(SshProfile profile) {
+    final existing = sessions
+        .whereType<SftpSession>()
+        .where((s) => s.profile.id == profile.id)
+        .firstOrNull;
+    if (existing != null) {
+      activate(sessions.indexOf(existing));
+      return existing;
+    }
+    final s = SftpSession(profile);
+    s.addListener(notifyListeners);
+    sessions.add(s);
+    activeIndex = sessions.length - 1;
+    notifyListeners();
     return s;
   }
 
@@ -330,7 +424,7 @@ class SessionManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> closeSession(TerminalSession s) async {
+  Future<void> closeSession(SessionTab s) async {
     final i = sessions.indexOf(s);
     if (i < 0) return;
     sessions.removeAt(i);

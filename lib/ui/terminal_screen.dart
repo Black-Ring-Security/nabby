@@ -23,6 +23,7 @@ class TerminalScreen extends StatefulWidget {
 
 class _TerminalScreenState extends State<TerminalScreen> {
   final Map<TerminalSession, FocusNode> _focus = {};
+  final Set<TerminalSession> _selectMode = {};
   final Map<int, Offset> _pointers = {};
   double? _pinchStartDistance;
   double _pinchStartFont = 13;
@@ -42,7 +43,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     super.dispose();
   }
 
-  FocusNode _focusFor(TerminalSession s) => _focus.putIfAbsent(s, FocusNode.new);
+  FocusNode _focusFor(TerminalSession s) =>
+      _focus.putIfAbsent(s, FocusNode.new);
 
   Future<void> _paste(TerminalSession s) async {
     final warn = context.read<AppSettings>().warnOnMultilinePaste;
@@ -51,9 +53,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (text == null || text.isEmpty) return;
     if (warn && text.contains('\n')) {
       final lines = text.split('\n').length;
-      if (!await confirm('Paste multiple lines?',
-          'You are about to paste $lines lines. They may run as commands.',
-          ok: 'Paste')) {
+      if (!await confirm(
+        'Paste multiple lines?',
+        'You are about to paste $lines lines. They may run as commands.',
+        ok: 'Paste',
+      )) {
         return;
       }
     }
@@ -71,15 +75,48 @@ class _TerminalScreenState extends State<TerminalScreen> {
     toast('Copied');
   }
 
-  Future<void> _closeTab(TerminalSession s) async {
+  void _selectAll(TerminalSession s) {
+    final b = s.terminal.buffer;
+    s.controller.setSelection(
+      b.createAnchor(0, 0),
+      b.createAnchor(s.terminal.viewWidth, b.lines.length - 1),
+    );
+  }
+
+  /// Selection mode hides the keyboard so long-press/drag selecting text does
+  /// not fight with the keyboard resizing the terminal.
+  void _toggleSelectMode(TerminalSession s, {bool? on}) {
+    final enable = on ?? !_selectMode.contains(s);
+    setState(() {
+      if (enable) {
+        _selectMode.add(s);
+      } else {
+        _selectMode.remove(s);
+        s.controller.clearSelection();
+      }
+    });
+    if (enable) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
+    }
+  }
+
+  Future<void> _closeTab(SessionTab s) async {
     final mgr = context.read<SessionManager>();
-    if (context.read<AppSettings>().confirmClose && s.state == SessionState.connected) {
-      if (!await confirm('Close tab', 'Disconnect from ${s.profile.displayName}?',
-          ok: 'Close')) {
+    if (context.read<AppSettings>().confirmClose &&
+        s.state == SessionState.connected) {
+      if (!await confirm(
+        'Close tab',
+        'Disconnect from ${s.profile.displayName}?',
+        ok: 'Close',
+      )) {
         return;
       }
     }
-    _focus.remove(s)?.dispose();
+    if (s is TerminalSession) {
+      _selectMode.remove(s);
+      _focus.remove(s)?.dispose();
+    }
     await mgr.closeSession(s);
     if (mgr.sessions.isEmpty && mounted) Navigator.pop(context);
   }
@@ -93,32 +130,45 @@ class _TerminalScreenState extends State<TerminalScreen> {
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.6,
-        builder: (ctx, sc) => ListView(controller: sc, children: [
-          const ListTile(title: Text('Open new tab', style: TextStyle(fontWeight: FontWeight.bold))),
-          if (mgr.active != null)
-            ListTile(
-              leading: const Icon(Icons.copy_all),
-              title: Text('Duplicate "${mgr.active!.profile.displayName}"'),
-              onTap: () => Navigator.pop(ctx, mgr.active!.profile),
-            ),
-          const Divider(),
-          for (final p in store.profiles)
-            ListTile(
-              leading: CircleAvatar(
-                radius: 6,
-                backgroundColor: Color(p.color ?? Theme.of(ctx).colorScheme.primary.toARGB32()),
+        builder: (ctx, sc) => ListView(
+          controller: sc,
+          children: [
+            const ListTile(
+              title: Text(
+                'Open new tab',
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
-              title: Text(p.displayName),
-              subtitle: Text(p.address),
-              onTap: () => Navigator.pop(ctx, p),
             ),
-        ]),
+            if (mgr.activeTerminal != null)
+              ListTile(
+                leading: const Icon(Icons.copy_all),
+                title: Text(
+                  'Duplicate "${mgr.activeTerminal!.profile.displayName}"',
+                ),
+                onTap: () => Navigator.pop(ctx, mgr.activeTerminal!.profile),
+              ),
+            const Divider(),
+            for (final p in store.profiles)
+              ListTile(
+                leading: CircleAvatar(
+                  radius: 6,
+                  backgroundColor: Color(
+                    p.color ?? Theme.of(ctx).colorScheme.primary.toARGB32(),
+                  ),
+                ),
+                title: Text(p.displayName),
+                subtitle: Text(p.address),
+                onTap: () => Navigator.pop(ctx, p),
+              ),
+          ],
+        ),
       ),
     );
     if (p != null) mgr.open(p);
   }
 
   void _onPointerDown(PointerDownEvent e) {
+    if (context.read<SessionManager>().active is! TerminalSession) return;
     _pointers[e.pointer] = e.position;
     if (_pointers.length == 2) {
       final pts = _pointers.values.toList();
@@ -130,7 +180,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   void _onPointerMove(PointerMoveEvent e) {
     if (!_pointers.containsKey(e.pointer)) return;
     _pointers[e.pointer] = e.position;
-    if (_pointers.length == 2 && _pinchStartDistance != null && _pinchStartDistance! > 0) {
+    if (_pointers.length == 2 &&
+        _pinchStartDistance != null &&
+        _pinchStartDistance! > 0) {
       final pts = _pointers.values.toList();
       final scale = (pts[0] - pts[1]).distance / _pinchStartDistance!;
       final size = (_pinchStartFont * scale).clamp(6.0, 32.0).roundToDouble();
@@ -156,63 +208,166 @@ class _TerminalScreenState extends State<TerminalScreen> {
       });
       return const Scaffold(body: Center(child: Text('No open sessions')));
     }
-    final scheme = ColorSchemes.byName(active.profile.colorScheme ?? settings.colorScheme);
+    final scheme = ColorSchemes.byName(
+      active.profile.colorScheme ?? settings.colorScheme,
+    );
     final theme = scheme.toTerminalTheme();
+
+    final terminal = active is TerminalSession ? active : null;
 
     return Scaffold(
       backgroundColor: scheme.background,
       body: SafeArea(
         bottom: false,
-        child: Column(children: [
-          _TabStrip(
-            manager: mgr,
-            onClose: _closeTab,
-            onNew: _newTab,
-            menu: _menu(active),
-          ),
-          if (active.state == SessionState.connecting)
-            const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: Listener(
-              onPointerDown: _onPointerDown,
-              onPointerMove: _onPointerMove,
-              onPointerUp: _onPointerUp,
-              onPointerCancel: _onPointerUp,
-              child: IndexedStack(
-                index: mgr.activeIndex.clamp(0, mgr.sessions.length - 1),
+        child: Column(
+          children: [
+            _TabStrip(
+              manager: mgr,
+              onClose: _closeTab,
+              onNew: _newTab,
+              menu: terminal != null ? _menu(terminal) : _sftpMenu(active),
+            ),
+            if (active.state == SessionState.connecting)
+              const LinearProgressIndicator(minHeight: 2),
+            Expanded(
+              child: Stack(
                 children: [
-                  for (final s in mgr.sessions)
-                    _SessionView(
-                      key: ObjectKey(s),
-                      session: s,
-                      focusNode: _focusFor(s),
-                      theme: ColorSchemes.byName(s.profile.colorScheme ?? settings.colorScheme)
-                          .toTerminalTheme(),
-                      settings: settings,
-                      isActive: s == active,
+                  Listener(
+                    onPointerDown: _onPointerDown,
+                    onPointerMove: _onPointerMove,
+                    onPointerUp: _onPointerUp,
+                    onPointerCancel: _onPointerUp,
+                    child: IndexedStack(
+                      index: mgr.activeIndex.clamp(0, mgr.sessions.length - 1),
+                      children: [
+                        for (final t in mgr.sessions)
+                          if (t is TerminalSession)
+                            _SessionView(
+                              key: ObjectKey(t),
+                              session: t,
+                              focusNode: _focusFor(t),
+                              theme: ColorSchemes.byName(
+                                t.profile.colorScheme ?? settings.colorScheme,
+                              ).toTerminalTheme(),
+                              settings: settings,
+                              isActive: t == active,
+                              selectMode: _selectMode.contains(t),
+                            )
+                          else if (t is SftpSession)
+                            SftpScreen(
+                              key: ObjectKey(t),
+                              profile: t.profile,
+                              embedded: true,
+                              session: t,
+                            ),
+                      ],
+                    ),
+                  ),
+                  if (terminal != null)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _selectionBar(terminal),
                     ),
                 ],
               ),
             ),
-          ),
-          if (active.activeForwards.isNotEmpty)
-            Container(
-              width: double.infinity,
-              color: theme.background,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Text('⇄ ${active.activeForwards.join('   ')}',
+            if (terminal != null && terminal.activeForwards.isNotEmpty)
+              Container(
+                width: double.infinity,
+                color: theme.background,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                child: Text(
+                  '⇄ ${terminal.activeForwards.join('   ')}',
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10, color: theme.brightBlack)),
-            ),
-          if (settings.showExtraKeys)
-            ListenableBuilder(
-              listenable: active,
-              builder: (_, _) => ExtraKeysBar(session: active, onPaste: () => _paste(active)),
-            ),
-        ]),
+                  style: TextStyle(fontSize: 10, color: theme.brightBlack),
+                ),
+              ),
+            if (terminal != null &&
+                settings.showExtraKeys &&
+                !_selectMode.contains(terminal))
+              ListenableBuilder(
+                listenable: terminal,
+                builder: (_, _) => ExtraKeysBar(
+                  session: terminal,
+                  onPaste: () => _paste(terminal),
+                  onSelect: () => _toggleSelectMode(terminal, on: true),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _selectionBar(TerminalSession s) {
+    return ListenableBuilder(
+      listenable: s.controller,
+      builder: (_, _) {
+        final hasSelection = s.controller.selection != null;
+        final selecting = _selectMode.contains(s);
+        if (!hasSelection && !selecting) return const SizedBox.shrink();
+        return Material(
+          color: Theme.of(context).colorScheme.surface,
+          child: SafeArea(
+            top: false,
+            child: Row(
+              children: [
+                if (selecting)
+                  const Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          Icon(Icons.text_fields, size: 16),
+                          SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Drag to select',
+                              style: TextStyle(fontSize: 12),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                if (hasSelection)
+                  IconButton(
+                    tooltip: 'Copy selection',
+                    icon: const Icon(Icons.copy, size: 20),
+                    onPressed: () => _copy(s),
+                  ),
+                IconButton(
+                  tooltip: 'Select all',
+                  icon: const Icon(Icons.select_all, size: 20),
+                  onPressed: () => _selectAll(s),
+                ),
+                if (selecting)
+                  TextButton(
+                    onPressed: () => _toggleSelectMode(s, on: false),
+                    child: const Text('Done'),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _sftpMenu(SessionTab s) => PopupMenuButton<String>(
+    icon: const Icon(Icons.more_vert, size: 20),
+    onSelected: (v) {
+      if (v == 'close') _closeTab(s);
+    },
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: 'close', child: _MenuRow(Icons.close, 'Close tab')),
+    ],
+  );
 
   Widget _menu(TerminalSession s) {
     return PopupMenuButton<String>(
@@ -221,25 +376,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
         final settings = context.read<AppSettings>();
         switch (v) {
           case 'sftp':
-            final client = s.client;
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => client != null
-                    ? SftpScreen(profile: s.profile, client: client)
-                    : SftpScreen(profile: s.profile),
-              ),
-            );
+            context.read<SessionManager>().openSftp(s.profile);
           case 'paste':
             _paste(s);
           case 'copy':
             _copy(s);
+          case 'select':
+            _toggleSelectMode(s, on: true);
           case 'selectall':
-            final b = s.terminal.buffer;
-            s.controller.setSelection(
-              b.createAnchor(0, 0),
-              b.createAnchor(s.terminal.viewWidth, b.lines.length - 1),
-            );
+            _selectAll(s);
           case 'keyboard':
             _focusFor(s).requestFocus();
             SystemChannels.textInput.invokeMethod('TextInput.show');
@@ -265,20 +410,63 @@ class _TerminalScreenState extends State<TerminalScreen> {
         }
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(value: 'sftp', child: _MenuRow(Icons.folder_open, 'SFTP files')),
-        const PopupMenuItem(value: 'paste', child: _MenuRow(Icons.content_paste, 'Paste')),
-        const PopupMenuItem(value: 'copy', child: _MenuRow(Icons.copy, 'Copy selection')),
-        const PopupMenuItem(value: 'selectall', child: _MenuRow(Icons.select_all, 'Select all')),
-        const PopupMenuItem(value: 'keyboard', child: _MenuRow(Icons.keyboard, 'Show keyboard')),
-        const PopupMenuItem(value: 'bigger', child: _MenuRow(Icons.zoom_in, 'Bigger font')),
-        const PopupMenuItem(value: 'smaller', child: _MenuRow(Icons.zoom_out, 'Smaller font')),
-        const PopupMenuItem(value: 'keys', child: _MenuRow(Icons.keyboard_alt_outlined, 'Toggle extra keys')),
+        const PopupMenuItem(
+          value: 'sftp',
+          child: _MenuRow(Icons.folder_open, 'SFTP files'),
+        ),
+        const PopupMenuItem(
+          value: 'paste',
+          child: _MenuRow(Icons.content_paste, 'Paste'),
+        ),
+        const PopupMenuItem(
+          value: 'copy',
+          child: _MenuRow(Icons.copy, 'Copy selection'),
+        ),
+        const PopupMenuItem(
+          value: 'select',
+          child: _MenuRow(Icons.text_fields, 'Select text'),
+        ),
+        const PopupMenuItem(
+          value: 'selectall',
+          child: _MenuRow(Icons.select_all, 'Select all'),
+        ),
+        const PopupMenuItem(
+          value: 'keyboard',
+          child: _MenuRow(Icons.keyboard, 'Show keyboard'),
+        ),
+        const PopupMenuItem(
+          value: 'bigger',
+          child: _MenuRow(Icons.zoom_in, 'Bigger font'),
+        ),
+        const PopupMenuItem(
+          value: 'smaller',
+          child: _MenuRow(Icons.zoom_out, 'Smaller font'),
+        ),
+        const PopupMenuItem(
+          value: 'keys',
+          child: _MenuRow(Icons.keyboard_alt_outlined, 'Toggle extra keys'),
+        ),
         if (s.state == SessionState.connected)
-          const PopupMenuItem(value: 'forward', child: _MenuRow(Icons.swap_horiz, 'Add port forward')),
-        const PopupMenuItem(value: 'clear', child: _MenuRow(Icons.cleaning_services, 'Clear')),
-        const PopupMenuItem(value: 'reconnect', child: _MenuRow(Icons.refresh, 'Reconnect')),
-        const PopupMenuItem(value: 'duplicate', child: _MenuRow(Icons.copy_all, 'Duplicate tab')),
-        const PopupMenuItem(value: 'close', child: _MenuRow(Icons.close, 'Close tab')),
+          const PopupMenuItem(
+            value: 'forward',
+            child: _MenuRow(Icons.swap_horiz, 'Add port forward'),
+          ),
+        const PopupMenuItem(
+          value: 'clear',
+          child: _MenuRow(Icons.cleaning_services, 'Clear'),
+        ),
+        const PopupMenuItem(
+          value: 'reconnect',
+          child: _MenuRow(Icons.refresh, 'Reconnect'),
+        ),
+        const PopupMenuItem(
+          value: 'duplicate',
+          child: _MenuRow(Icons.copy_all, 'Duplicate tab'),
+        ),
+        const PopupMenuItem(
+          value: 'close',
+          child: _MenuRow(Icons.close, 'Close tab'),
+        ),
       ],
     );
   }
@@ -290,8 +478,9 @@ class _MenuRow extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) =>
-      Row(children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)]);
+  Widget build(BuildContext context) => Row(
+    children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
+  );
 }
 
 class _SessionView extends StatelessWidget {
@@ -302,6 +491,7 @@ class _SessionView extends StatelessWidget {
     required this.theme,
     required this.settings,
     required this.isActive,
+    required this.selectMode,
   });
 
   final TerminalSession session;
@@ -309,6 +499,7 @@ class _SessionView extends StatelessWidget {
   final TerminalTheme theme;
   final AppSettings settings;
   final bool isActive;
+  final bool selectMode;
 
   @override
   Widget build(BuildContext context) {
@@ -316,18 +507,26 @@ class _SessionView extends StatelessWidget {
       session.terminal,
       controller: session.controller,
       focusNode: focusNode,
-      autofocus: isActive,
+      autofocus: isActive && !selectMode,
       theme: theme,
       padding: const EdgeInsets.all(4),
       cursorType: settings.cursorType,
       keyboardType: TextInputType.visiblePassword,
-      keyboardAppearance:
-          theme.background.computeLuminance() < 0.4 ? Brightness.dark : Brightness.light,
+      keyboardAppearance: theme.background.computeLuminance() < 0.4
+          ? Brightness.dark
+          : Brightness.light,
       deleteDetection: true,
+      // In selection mode no text-input connection exists, so the soft
+      // keyboard stays hidden while long-press/drag selects text.
+      hardwareKeyboardOnly: selectMode,
       textStyle: TerminalStyle(
         fontSize: settings.fontSize,
         fontFamily: settings.fontFamily,
-        fontFamilyFallback: const ['monospace', 'Noto Sans Mono', 'Noto Color Emoji'],
+        fontFamilyFallback: const [
+          'monospace',
+          'Noto Sans Mono',
+          'Noto Color Emoji',
+        ],
       ),
     );
   }
@@ -342,7 +541,7 @@ class _TabStrip extends StatelessWidget {
   });
 
   final SessionManager manager;
-  final void Function(TerminalSession) onClose;
+  final void Function(SessionTab) onClose;
   final VoidCallback onNew;
   final Widget menu;
 
@@ -353,73 +552,93 @@ class _TabStrip extends StatelessWidget {
       color: cs.surface,
       child: SizedBox(
         height: 44,
-        child: Row(children: [
-          IconButton(
-            tooltip: 'Hosts',
-            icon: const Icon(Icons.arrow_back, size: 20),
-            onPressed: () => Navigator.maybePop(context),
-          ),
-          Expanded(
-            child: ReorderableListView.builder(
-              scrollDirection: Axis.horizontal,
-              buildDefaultDragHandles: false,
-              itemCount: manager.sessions.length,
-              onReorderItem: manager.reorder,
-              itemBuilder: (ctx, i) {
-                final s = manager.sessions[i];
-                final selected = i == manager.activeIndex;
-                final tag = Color(s.profile.color ?? cs.primary.toARGB32());
-                final dot = switch (s.state) {
-                  SessionState.connected => Colors.greenAccent,
-                  SessionState.connecting => Colors.amber,
-                  SessionState.disconnected => Colors.grey,
-                  SessionState.failed => Colors.redAccent,
-                };
-                return ReorderableDelayedDragStartListener(
-                  key: ObjectKey(s),
-                  index: i,
-                  child: GestureDetector(
-                    onTap: () => manager.activate(i),
-                    child: Container(
-                      constraints: const BoxConstraints(maxWidth: 180),
-                      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-                      padding: const EdgeInsets.only(left: 10),
-                      decoration: BoxDecoration(
-                        color: selected ? cs.primary.withValues(alpha: 0.18) : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border(bottom: BorderSide(color: selected ? tag : Colors.transparent, width: 2)),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.circle, size: 8, color: dot),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(s.title,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: selected ? FontWeight.w600 : FontWeight.normal)),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Hosts',
+              icon: const Icon(Icons.arrow_back, size: 20),
+              onPressed: () => Navigator.maybePop(context),
+            ),
+            Expanded(
+              child: ReorderableListView.builder(
+                scrollDirection: Axis.horizontal,
+                buildDefaultDragHandles: false,
+                itemCount: manager.sessions.length,
+                onReorderItem: manager.reorder,
+                itemBuilder: (ctx, i) {
+                  final s = manager.sessions[i];
+                  final selected = i == manager.activeIndex;
+                  final tag = Color(s.profile.color ?? cs.primary.toARGB32());
+                  final dot = switch (s.state) {
+                    SessionState.connected => Colors.greenAccent,
+                    SessionState.connecting => Colors.amber,
+                    SessionState.disconnected => Colors.grey,
+                    SessionState.failed => Colors.redAccent,
+                  };
+                  return ReorderableDelayedDragStartListener(
+                    key: ObjectKey(s),
+                    index: i,
+                    child: GestureDetector(
+                      onTap: () => manager.activate(i),
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 4,
                         ),
-                        InkWell(
-                          onTap: () => onClose(s),
-                          child: const Padding(
-                            padding: EdgeInsets.all(6),
-                            child: Icon(Icons.close, size: 14),
+                        padding: const EdgeInsets.only(left: 10),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? cs.primary.withValues(alpha: 0.18)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: selected ? tag : Colors.transparent,
+                              width: 2,
+                            ),
                           ),
                         ),
-                      ]),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.circle, size: 8, color: dot),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                s.title,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.normal,
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () => onClose(s),
+                              child: const Padding(
+                                padding: EdgeInsets.all(6),
+                                child: Icon(Icons.close, size: 14),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: 'New tab',
-            icon: const Icon(Icons.add, size: 20),
-            onPressed: onNew,
-          ),
-          menu,
-        ]),
+            IconButton(
+              tooltip: 'New tab',
+              icon: const Icon(Icons.add, size: 20),
+              onPressed: onNew,
+            ),
+            menu,
+          ],
+        ),
       ),
     );
   }

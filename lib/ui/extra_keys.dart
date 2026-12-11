@@ -6,16 +6,27 @@ import '../services/session.dart';
 
 /// Termux-style row of keys missing from phone keyboards.
 class ExtraKeysBar extends StatelessWidget {
-  const ExtraKeysBar({super.key, required this.session, required this.onPaste});
+  const ExtraKeysBar({
+    super.key,
+    required this.session,
+    required this.onPaste,
+    this.onSelect,
+  });
 
   final TerminalSession session;
   final VoidCallback onPaste;
+  final VoidCallback? onSelect;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget key(String label,
-        {VoidCallback? onTap, bool active = false, IconData? icon, bool repeat = false}) {
+    Widget key(
+      String label, {
+      VoidCallback? onTap,
+      bool active = false,
+      IconData? icon,
+      bool repeat = false,
+    }) {
       return _Key(
         label: label,
         icon: icon,
@@ -42,6 +53,7 @@ class ExtraKeysBar extends StatelessWidget {
       key('→', repeat: true, onTap: () => k(TerminalKey.arrowRight)),
     ];
     final row2 = [
+      if (onSelect != null) key('', icon: Icons.text_fields, onTap: onSelect),
       key('/', onTap: () => text('/')),
       key('-', onTap: () => text('-')),
       key('|', onTap: () => text('|')),
@@ -64,15 +76,22 @@ class ExtraKeysBar extends StatelessWidget {
       color: theme.colorScheme.surface,
       child: SafeArea(
         top: false,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          SizedBox(height: 40, child: Row(children: [for (final w in row1) Expanded(child: w)])),
-          SizedBox(
-            height: 40,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (final w in row2) SizedBox(width: 52, child: w),
-            ]),
-          ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 40,
+              child: Row(children: [for (final w in row1) Expanded(child: w)]),
+            ),
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [for (final w in row2) SizedBox(width: 52, child: w)],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -133,16 +152,21 @@ class _KeyState extends State<_Key> {
           color: widget.active
               ? cs.primary
               : _down
-                  ? cs.onSurface.withValues(alpha: 0.18)
-                  : cs.onSurface.withValues(alpha: 0.05),
+              ? cs.onSurface.withValues(alpha: 0.18)
+              : cs.onSurface.withValues(alpha: 0.05),
           borderRadius: BorderRadius.circular(6),
         ),
         child: widget.icon != null
             ? Icon(widget.icon, size: 18, color: fg)
-            : Text(widget.label,
+            : Text(
+                widget.label,
                 style: TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w600, color: fg,
-                    fontFamily: 'SourceCodePro')),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                  fontFamily: 'SourceCodePro',
+                ),
+              ),
       ),
     );
   }
