@@ -18,6 +18,13 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # Map secret → env so step `if:` can test it (secrets context is restricted there).
+      PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      PLAY_WIF_PROVIDER: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+      PLAY_WIF_SA: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+      PLAY_TRACK: ${{ vars.PLAY_TRACK }}
+      PLAY_STATUS: ${{ vars.PLAY_STATUS }}
     steps:
       - uses: actions/checkout@v4
 
@@ -69,23 +76,19 @@ jobs:
           files: dist/*
           generate_release_notes: true
 
-      # --- Google Play upload (optional) ---------------------------------
-      # Path A: Workload Identity Federation — no long-lived JSON keys.
+      # Preferred: Workload Identity Federation (no long-lived JSON keys).
       - name: Authenticate to Google Cloud (WIF)
         id: auth
-        if: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != '' }}
+        if: ${{ env.PLAY_WIF_PROVIDER != '' && env.PLAY_WIF_SA != '' }}
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ env.PLAY_WIF_PROVIDER }}
+          service_account: ${{ env.PLAY_WIF_SA }}
           create_credentials_file: true
           export_environment_variables: true
 
       - name: Upload to Google Play (WIF)
         if: ${{ steps.auth.outcome == 'success' }}
-        env:
-          PLAY_TRACK: ${{ vars.PLAY_TRACK }}
-          PLAY_STATUS: ${{ vars.PLAY_STATUS }}
         uses: r0adkll/upload-google-play@v1.1.3
         with:
           serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
@@ -96,16 +99,12 @@ jobs:
           releaseName: ${{ github.ref_name }}
           changesNotSentForReview: true
 
-      # Path B: legacy JSON key secret (blocked by many orgs via
-      # iam.disableServiceAccountKeyCreation — prefer WIF above).
+      # Fallback: JSON key secret (blocked by many orgs).
       - name: Upload to Google Play (JSON key)
-        if: ${{ steps.auth.outcome != 'success' && secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
-        env:
-          PLAY_TRACK: ${{ vars.PLAY_TRACK }}
-          PLAY_STATUS: ${{ vars.PLAY_STATUS }}
+        if: ${{ steps.auth.outcome != 'success' && env.PLAY_JSON != '' }}
         uses: r0adkll/upload-google-play@v1.1.3
         with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJsonPlainText: ${{ env.PLAY_JSON }}
           packageName: com.blackringsecurity.nabby
           releaseFiles: dist/Nabby-*.aab
           tracks: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'production' }}
@@ -114,11 +113,10 @@ jobs:
           changesNotSentForReview: true
 
       - name: Play upload skipped
-        if: ${{ steps.auth.outcome != 'success' && secrets.PLAY_SERVICE_ACCOUNT_JSON == '' }}
+        if: ${{ steps.auth.outcome != 'success' && env.PLAY_JSON == '' }}
         run: |
           echo "::notice::Play upload not configured — GitHub Release only."
-          echo "Orgs that block SA keys: set Variables PLAY_WORKLOAD_IDENTITY_PROVIDER +"
-          echo "PLAY_SERVICE_ACCOUNT (Workload Identity). See PUBLISHING.md."
+          echo "Set Variables PLAY_WORKLOAD_IDENTITY_PROVIDER + PLAY_SERVICE_ACCOUNT (see PUBLISHING.md)."
 
       - name: Remove signing key
         if: always()
