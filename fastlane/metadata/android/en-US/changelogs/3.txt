@@ -1,0 +1,1 @@
+Google Play auto-upload on release tags (Workload Identity). Same features as 1.1.0.
