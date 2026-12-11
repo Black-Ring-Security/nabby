@@ -104,7 +104,9 @@ jobs:
           serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
           packageName: com.blackringsecurity.nabby
           releaseFiles: dist/Nabby-*.aab
-          track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'production' }}
+          # Default internal: production often fails API "Precondition check" until
+          # Play Console declarations / closed testing are complete.
+          track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'internal' }}
           status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
           changesNotSentForReview: true
@@ -117,7 +119,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ env.PLAY_JSON }}
           packageName: com.blackringsecurity.nabby
           releaseFiles: dist/Nabby-*.aab
-          track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'production' }}
+          track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'internal' }}
           status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
           changesNotSentForReview: true
