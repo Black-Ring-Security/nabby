@@ -36,10 +36,70 @@ flutter build appbundle --release
 ```bash
 git tag v1.0.0 && git push origin v1.0.0
 ```
-GitHub Actions يبني APK و AAB موقّعين وينشرهم في صفحة **Releases**.
+GitHub Actions يبني APK و AAB موقّعين وينشرهم في صفحة **Releases**.  
+إذا كان سر `PLAY_SERVICE_ACCOUNT_JSON` موجود، يرفع الـ AAB أيضاً إلى Google Play (مسودة على مسار production افتراضياً).
 
 التوقيع يقرأ من `android/key.properties` و `android/app/nabby-release.jks`.
 **خذ نسخة احتياطية منهم في مكان آمن ولا ترفعهم على GitHub.** (مستثنين في `.gitignore`.)
+
+### رفع تلقائي إلى Google Play (مرة وحدة)
+
+كثير من المؤسسات تمنع إنشاء مفاتيح JSON (`iam.disableServiceAccountKeyCreation`).  
+**الطريقة الموصى بها: Workload Identity Federation — بدون أي ملف مفتاح، وبدون تسريب.**
+
+#### أ) Service account (بدون Keys)
+1. [Google Cloud](https://console.cloud.google.com/) → **IAM → Service accounts → Create**  
+   اسم مثلاً: `nabby-play-upload` — **لا تنشئ Key**.
+2. فعّل: [Google Play Android Developer API](https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com).
+3. [Play Console](https://play.google.com/console) → **Users and permissions → Invite**  
+   إيميل الـ service account (`…@….iam.gserviceaccount.com`)  
+   صلاحيات: View app information + Release to production/testing.
+
+#### ب) ربط GitHub بـ GCP (Workload Identity) — مرة وحدة من Cloud Shell
+استبدل القيم ثم نفّذ:
+
+```bash
+PROJECT_ID="$(gcloud config get-value project)"
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+REPO="Black-Ring-Security/nabby"
+SA_EMAIL="nabby-play-upload@${PROJECT_ID}.iam.gserviceaccount.com"   # عدّل الاسم إن لزم
+POOL="github-pool"
+PROVIDER="github-provider"
+
+gcloud iam workload-identity-pools create "$POOL" \
+  --location="global" --display-name="GitHub Actions"
+
+gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
+  --location="global" --workload-identity-pool="$POOL" \
+  --display-name="GitHub" \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+  --attribute-condition="assertion.repository=='${REPO}'"
+
+gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+  --role="roles/iam.workloadIdentityUser" \
+  --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/attribute.repository/${REPO}"
+
+echo "PLAY_WORKLOAD_IDENTITY_PROVIDER=projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/providers/${PROVIDER}"
+echo "PLAY_SERVICE_ACCOUNT=${SA_EMAIL}"
+```
+
+#### ج) Variables في GitHub (مو Secrets فيها مفاتيح)
+**Repo → Settings → Secrets and variables → Actions → Variables:**
+
+| Variable | القيمة |
+|---|---|
+| `PLAY_WORKLOAD_IDENTITY_PROVIDER` | السطر اللي طبعه الأمر أعلاه `projects/…/providers/…` |
+| `PLAY_SERVICE_ACCOUNT` | إيميل الـ service account |
+| `PLAY_TRACK` (اختياري) | `production` / `internal` / … |
+| `PLAY_STATUS` (اختياري) | `draft` (افتراضي) أو `completed` |
+
+**لا تلصق مفاتيح في الشات.** الـ Variables هذي معرفات عامة للمشروع، مو مفاتيح سرية.
+
+بعدها أي تاج `v*` يرفع AAB كمسودة Play. اضغط **Start rollout** في Console إذا كانت `draft`.
+
+#### بديل (إذا المؤسسة سمحت بمفاتيح JSON)
+`bash tool/setup_play_secret.sh …` وسر `PLAY_SERVICE_ACCOUNT_JSON` — غير مفضّل إذا السياسة تمنع المفاتيح.
 
 ## 3. إنشاء التطبيق في Play Console
 1. https://play.google.com/console ثم **Create app**.
@@ -82,7 +142,8 @@ GitHub Actions يبني APK و AAB موقّعين وينشرهم في صفحة *
 2. ارفع النسخة في `pubspec.yaml`: `version: 1.0.1+2`. **الرقم بعد `+` لازم يزيد كل مرة.**
 3. اكتب ملاحظات التحديث في `fastlane/metadata/android/en-US/changelogs/2.txt` (و `ar`) و `CHANGELOG.md`.
 4. `git commit`، بعدها `git tag v1.0.1 && git push origin main v1.0.1`.
-5. حمّل الـ AAB من GitHub Releases (أو ابنه محلياً) وارفعه: Play Console → Production → Create new release.
+5. **GitHub Release** يطلع تلقائياً. إذا فعّلت `PLAY_SERVICE_ACCOUNT_JSON`، الـ AAB يُرفع لمسودة Play أيضاً — راجع Console واضغط Start rollout.  
+   بدون السر: حمّل الـ AAB من Releases وارفعه يدوياً: Play Console → Production → Create new release.
 
 بعد مراجعة جوجل:
 - جوجل بلاي **يحدّث التطبيق تلقائياً** للمستخدمين.
