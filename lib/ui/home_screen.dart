@@ -6,6 +6,7 @@ import '../services/session.dart';
 import '../services/store.dart';
 import 'dialogs.dart';
 import 'keys_screen.dart';
+import 'linux_env_screen.dart';
 import 'profile_edit_screen.dart';
 import 'settings_screen.dart';
 import 'terminal_screen.dart';
@@ -57,6 +58,29 @@ class _HomeScreenState extends State<HomeScreen> {
     final p = SshProfile.parseQuick(_search.text);
     if (p == null) return;
     _connect(p);
+  }
+
+  void _openLocalShell() {
+    context.read<SessionManager>().openLocalShell();
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const TerminalScreen()));
+  }
+
+  Future<void> _openLinuxEnv() async {
+    final mgr = context.read<SessionManager>();
+    await mgr.linuxEnv.refresh();
+    if (!mounted) return;
+    if (mgr.linuxEnv.isReady) {
+      mgr.openLinuxEnv();
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const TerminalScreen()));
+    } else {
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const LinuxEnvScreen()));
+    }
   }
 
   @override
@@ -179,6 +203,28 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _openLocalShell,
+                    icon: const Icon(Icons.phonelink_setup, size: 18),
+                    label: const Text('Local Terminal'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: _openLinuxEnv,
+                    icon: const Icon(Icons.cloud_outlined, size: 18),
+                    label: const Text('Linux env'),
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (sessions.sessions.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -282,7 +328,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 8),
           const Text(
             'Add a host, type user@host above to quick connect,\n'
-            'or import your Tabby config from Settings.',
+            'open Local Terminal / Linux env, or import Tabby from Settings.',
             textAlign: TextAlign.center,
           ),
         ],

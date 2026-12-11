@@ -1,31 +1,26 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
 import '../models/profile.dart';
+import 'interactive_terminal.dart';
 import 'keepalive.dart';
+import 'linux_env.dart';
+import 'local_shell.dart';
 import 'settings.dart';
 import 'ssh_connector.dart';
 import 'store.dart';
 
-enum SessionState { connecting, connected, disconnected, failed }
-
-/// Anything that lives in the workspace tab strip: a terminal or an SFTP tab.
-abstract class SessionTab extends ChangeNotifier {
-  SessionTab(this.profile);
-
-  final SshProfile profile;
-  String get title;
-  SessionState state = SessionState.connecting;
-}
+export 'interactive_terminal.dart'
+    show SessionState, SessionTab, InteractiveTerminalSession;
 
 /// One terminal tab: an SSH shell rendered by xterm, plus its port forwards.
-class TerminalSession extends SessionTab {
+class TerminalSession extends InteractiveTerminalSession {
   TerminalSession({
     required SshProfile profile,
     required this.store,
@@ -37,22 +32,17 @@ class TerminalSession extends SessionTab {
     terminal.onResize = (w, h, pw, ph) {
       _shell?.resizeTerminal(w, h, pw, ph);
     };
-    terminal.onTitleChange = (t) {
-      remoteTitle = t;
-      notifyListeners();
-    };
-    terminal.onBell = () {
-      if (settings.vibrateOnBell) HapticFeedback.mediumImpact();
-    };
+    wireTerminal(vibrateOnBell: settings.vibrateOnBell);
   }
 
   final Store store;
   final AppSettings settings;
+  @override
   final Terminal terminal;
+  @override
   late final TerminalController controller;
 
-  String? remoteTitle;
-  String? error;
+  @override
   final List<String> activeForwards = [];
 
   List<SSHClient> _clients = [];
@@ -70,57 +60,8 @@ class TerminalSession extends SessionTab {
 
   void _log(String line) => terminal.write('\x1b[36m$line\x1b[0m\r\n');
 
-  /// Sticky Ctrl/Alt from the extra-keys bar, applied to the next typed key.
-  bool ctrlLatched = false;
-  bool altLatched = false;
-
-  void toggleCtrl() {
-    ctrlLatched = !ctrlLatched;
-    notifyListeners();
-  }
-
-  void toggleAlt() {
-    altLatched = !altLatched;
-    notifyListeners();
-  }
-
-  /// Sends a special key from the extra-keys bar, honouring latched modifiers.
-  void sendKey(TerminalKey key) {
-    final ctrl = ctrlLatched, alt = altLatched;
-    _clearLatches();
-    terminal.keyInput(key, ctrl: ctrl, alt: alt);
-  }
-
-  void _clearLatches() {
-    if (!ctrlLatched && !altLatched) return;
-    ctrlLatched = false;
-    altLatched = false;
-    notifyListeners();
-  }
-
-  String _applyLatches(String data) {
-    if (!ctrlLatched && !altLatched) return data;
-    if (data.isEmpty || data.startsWith('\x1b')) return data;
-    var out = data;
-    if (ctrlLatched && data.length == 1) {
-      final c = data.toLowerCase().codeUnitAt(0);
-      if (c >= 0x61 && c <= 0x7a) {
-        out = String.fromCharCode(c - 0x60);
-      } else if (c >= 0x5b && c <= 0x5f) {
-        out = String.fromCharCode(c - 0x40);
-      } else if (c == 0x20 || c == 0x40) {
-        out = '\x00';
-      } else if (c == 0x3f) {
-        out = '\x7f';
-      }
-    }
-    if (altLatched) out = '\x1b$out';
-    _clearLatches();
-    return out;
-  }
-
   void _onInput(String data) {
-    data = _applyLatches(data);
+    data = applyLatches(data);
     final shell = _shell;
     if (shell == null) {
       // Enter on a dead session reconnects, like Tabby's "Press any key to reconnect".
@@ -134,6 +75,7 @@ class TerminalSession extends SessionTab {
     shell.write(Uint8List.fromList(utf8.encode(data)));
   }
 
+  @override
   Future<void> connect() async {
     if (_closed) return;
     await _teardown();
@@ -288,6 +230,7 @@ class TerminalSession extends SessionTab {
   }
 
   /// Adds a port forward at runtime (not saved to the profile).
+  @override
   Future<void> addForward(PortForward f) async {
     if (client == null) return;
     await _startForwards([f]);
@@ -319,6 +262,7 @@ class TerminalSession extends SessionTab {
     _clients = [];
   }
 
+  @override
   Future<void> close() async {
     _closed = true;
     await _teardown();
@@ -361,10 +305,12 @@ class SftpSession extends SessionTab {
 
 /// Holds all open tabs (terminals and SFTP), like Tabby's tab bar.
 class SessionManager extends ChangeNotifier {
-  SessionManager(this.store, this.settings);
+  SessionManager(this.store, this.settings, {LinuxEnvService? linuxEnv})
+      : linuxEnv = linuxEnv ?? LinuxEnvService();
 
   final Store store;
   final AppSettings settings;
+  final LinuxEnvService linuxEnv;
   final List<SessionTab> sessions = [];
   int activeIndex = 0;
 
@@ -372,9 +318,9 @@ class SessionManager extends ChangeNotifier {
       ? null
       : sessions[activeIndex.clamp(0, sessions.length - 1)];
 
-  TerminalSession? get activeTerminal {
+  InteractiveTerminalSession? get activeTerminal {
     final a = active;
-    return a is TerminalSession ? a : null;
+    return a is InteractiveTerminalSession ? a : null;
   }
 
   TerminalSession open(SshProfile profile) {
@@ -382,6 +328,52 @@ class SessionManager extends ChangeNotifier {
       profile: profile,
       store: store,
       settings: settings,
+    );
+    s.addListener(notifyListeners);
+    sessions.add(s);
+    activeIndex = sessions.length - 1;
+    notifyListeners();
+    s.connect();
+    return s;
+  }
+
+  /// Opens an embedded local shell (Termux-style Android `/system/bin/sh`).
+  LocalTerminalSession openLocalShell() {
+    final existing = sessions
+        .whereType<LocalTerminalSession>()
+        .where((s) => s.kind == LocalShellKind.androidShell)
+        .firstOrNull;
+    if (existing != null) {
+      activate(sessions.indexOf(existing));
+      return existing;
+    }
+    final s = LocalTerminalSession(
+      settings: settings,
+      kind: LocalShellKind.androidShell,
+    );
+    s.addListener(notifyListeners);
+    sessions.add(s);
+    activeIndex = sessions.length - 1;
+    notifyListeners();
+    s.connect();
+    return s;
+  }
+
+  /// Opens Ubuntu via embedded proot (equivalent to `proot-distro login ubuntu`).
+  /// Caller must ensure [linuxEnv] is ready.
+  LocalTerminalSession openLinuxEnv() {
+    final existing = sessions
+        .whereType<LocalTerminalSession>()
+        .where((s) => s.kind == LocalShellKind.linuxEnv)
+        .firstOrNull;
+    if (existing != null) {
+      activate(sessions.indexOf(existing));
+      return existing;
+    }
+    final s = LocalTerminalSession(
+      settings: settings,
+      kind: LocalShellKind.linuxEnv,
+      linuxEnv: linuxEnv,
     );
     s.addListener(notifyListeners);
     sessions.add(s);
@@ -409,7 +401,14 @@ class SessionManager extends ChangeNotifier {
     return s;
   }
 
-  TerminalSession duplicate(TerminalSession s) => open(s.profile);
+  InteractiveTerminalSession duplicate(InteractiveTerminalSession s) {
+    if (s is LocalTerminalSession) {
+      return s.kind == LocalShellKind.linuxEnv
+          ? openLinuxEnv()
+          : openLocalShell();
+    }
+    return open(s.profile);
+  }
 
   void activate(int i) {
     activeIndex = i;

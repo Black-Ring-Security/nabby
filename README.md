@@ -27,6 +27,10 @@ pinch to zoom, copy/paste, multi-line paste warning, startup commands.
 Extra keys bar: ESC, TAB, sticky CTRL/ALT, arrows (hold to repeat), HOME/END, PGUP/PGDN,
 ^C ^D ^Z ^L ^R, F1-F12.
 
+**Local Terminal & Linux env**: run a Termux-style shell on the phone, or open an embedded
+Ubuntu environment (`proot-distro login ubuntu`) with a **Linux env** button. Ubuntu is
+downloaded once into Nabby app storage; SSH hosts stay separate.
+
 **Authentication**: password, private keys (Ed25519 / RSA / ECDSA, OpenSSH or PEM,
 encrypted or not), keyboard-interactive (2FA / OTP). Generate Ed25519 keys on the phone.
 
@@ -84,9 +88,9 @@ the file for how to point it at a test server; it is skipped otherwise.
 ```
 lib/
   models/        host profiles, port forwards, stored keys
-  services/      SSH connection, terminal sessions, storage, themes, updates
-  ui/            screens: hosts, terminal, SFTP, keys, settings
-android/         Kotlin foreground service + notifications
+  services/      SSH, local PTY, Linux env (Ubuntu/proot), storage, themes
+  ui/            screens: hosts, terminal, SFTP, Linux env, keys, settings
+android/         Kotlin foreground service + notifications + ABI helpers
 assets/          color schemes, font, third-party licenses
 fastlane/        Google Play / F-Droid store listing (en-US, ar)
 docs/            website and privacy policy (GitHub Pages)
