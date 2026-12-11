@@ -44,23 +44,62 @@ GitHub Actions يبني APK و AAB موقّعين وينشرهم في صفحة *
 
 ### رفع تلقائي إلى Google Play (مرة وحدة)
 
-1. في [Google Cloud](https://console.cloud.google.com/): أنشئ **Service account** (بدون أدوار GCP)، ثم **Keys → Add key → JSON**.
-2. فعّل API: [Google Play Android Developer API](https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com).
-3. في [Play Console](https://play.google.com/console) → **Users and permissions** → ادعُ إيميل الـ service account → صلاحيات **Release to production / testing** (و View app information).
-4. ارفع JSON كسر في المستودع (لا تلصقه في الشات):
+كثير من المؤسسات تمنع إنشاء مفاتيح JSON (`iam.disableServiceAccountKeyCreation`).  
+**الطريقة الموصى بها: Workload Identity Federation — بدون أي ملف مفتاح، وبدون تسريب.**
+
+#### أ) Service account (بدون Keys)
+1. [Google Cloud](https://console.cloud.google.com/) → **IAM → Service accounts → Create**  
+   اسم مثلاً: `nabby-play-upload` — **لا تنشئ Key**.
+2. فعّل: [Google Play Android Developer API](https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com).
+3. [Play Console](https://play.google.com/console) → **Users and permissions → Invite**  
+   إيميل الـ service account (`…@….iam.gserviceaccount.com`)  
+   صلاحيات: View app information + Release to production/testing.
+
+#### ب) ربط GitHub بـ GCP (Workload Identity) — مرة وحدة من Cloud Shell
+استبدل القيم ثم نفّذ:
 
 ```bash
-bash tool/setup_play_secret.sh Black-Ring-Security/nabby path/to/play-service-account.json
+PROJECT_ID="$(gcloud config get-value project)"
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+REPO="Black-Ring-Security/nabby"
+SA_EMAIL="nabby-play-upload@${PROJECT_ID}.iam.gserviceaccount.com"   # عدّل الاسم إن لزم
+POOL="github-pool"
+PROVIDER="github-provider"
+
+gcloud iam workload-identity-pools create "$POOL" \
+  --location="global" --display-name="GitHub Actions"
+
+gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
+  --location="global" --workload-identity-pool="$POOL" \
+  --display-name="GitHub" \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+  --attribute-condition="assertion.repository=='${REPO}'"
+
+gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+  --role="roles/iam.workloadIdentityUser" \
+  --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/attribute.repository/${REPO}"
+
+echo "PLAY_WORKLOAD_IDENTITY_PROVIDER=projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/providers/${PROVIDER}"
+echo "PLAY_SERVICE_ACCOUNT=${SA_EMAIL}"
 ```
 
-أو يدوياً: **Settings → Secrets and variables → Actions → New repository secret**  
-الاسم: `PLAY_SERVICE_ACCOUNT_JSON` — القيمة: محتوى ملف JSON كاملاً.
+#### ج) Variables في GitHub (مو Secrets فيها مفاتيح)
+**Repo → Settings → Secrets and variables → Actions → Variables:**
 
-5. (اختياري) Variables في المستودع:
-   - `PLAY_TRACK` = `production` (أو `internal` / `alpha` / `beta`)
-   - `PLAY_STATUS` = `draft` (مسودة للمراجعة) أو `completed` (نشر مباشر على المسار)
+| Variable | القيمة |
+|---|---|
+| `PLAY_WORKLOAD_IDENTITY_PROVIDER` | السطر اللي طبعه الأمر أعلاه `projects/…/providers/…` |
+| `PLAY_SERVICE_ACCOUNT` | إيميل الـ service account |
+| `PLAY_TRACK` (اختياري) | `production` / `internal` / … |
+| `PLAY_STATUS` (اختياري) | `draft` (افتراضي) أو `completed` |
 
-بعدها أي تاج `v*` يبني ويرفع لـ Play تلقائياً. المسودة تحتاج ضغطة **Start rollout** في Console إذا كانت `draft`.
+**لا تلصق مفاتيح في الشات.** الـ Variables هذي معرفات عامة للمشروع، مو مفاتيح سرية.
+
+بعدها أي تاج `v*` يرفع AAB كمسودة Play. اضغط **Start rollout** في Console إذا كانت `draft`.
+
+#### بديل (إذا المؤسسة سمحت بمفاتيح JSON)
+`bash tool/setup_play_secret.sh …` وسر `PLAY_SERVICE_ACCOUNT_JSON` — غير مفضّل إذا السياسة تمنع المفاتيح.
 
 ## 3. إنشاء التطبيق في Play Console
 1. https://play.google.com/console ثم **Create app**.

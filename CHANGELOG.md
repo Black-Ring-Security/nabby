@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Release workflow can upload the signed AAB to Google Play automatically when `PLAY_SERVICE_ACCOUNT_JSON` is configured
+- Release workflow can upload the signed AAB to Google Play via Workload Identity (no JSON keys) or optional `PLAY_SERVICE_ACCOUNT_JSON`
 
 ## 1.1.0
 
