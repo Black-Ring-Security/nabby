@@ -11,6 +11,7 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.system.Os
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -73,12 +74,24 @@ class MainActivity : FlutterActivity() {
                         if (path == null) {
                             result.error("bad_args", "path is required", null)
                         } else {
-                            try {
-                                val ok = File(path).setExecutable(true, false)
-                                result.success(ok)
-                            } catch (e: Exception) {
-                                result.error("chmod_failed", e.message, null)
-                            }
+                            result.success(chmodExecutable(File(path)))
+                        }
+                    }
+                    "chmodTree" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.error("bad_args", "path is required", null)
+                        } else {
+                            Thread {
+                                try {
+                                    chmodTree(File(path))
+                                    runOnUiThread { result.success(true) }
+                                } catch (e: Exception) {
+                                    runOnUiThread {
+                                        result.error("chmod_failed", e.message, null)
+                                    }
+                                }
+                            }.start()
                         }
                     }
                     else -> result.notImplemented()
@@ -86,6 +99,24 @@ class MainActivity : FlutterActivity() {
             }
         }
         handleIntent(intent)
+    }
+
+    /** Best-effort 0755 so proot/busybox can exec from app `$HOME`. */
+    private fun chmodExecutable(file: File): Boolean {
+        if (!file.exists()) return false
+        return try {
+            Os.chmod(file.absolutePath, 493) // 0755
+            true
+        } catch (_: Exception) {
+            file.setExecutable(true, false) || file.setReadable(true, false)
+        }
+    }
+
+    private fun chmodTree(root: File) {
+        if (!root.exists()) return
+        root.walkTopDown().forEach { f ->
+            if (f.isFile) chmodExecutable(f)
+        }
     }
 
     /** Maps Android ABI → proot-distro / Termux package ABI names. */

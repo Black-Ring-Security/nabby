@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+- Linux env: extract Ubuntu with Dart archive (fixes busybox `Permission denied`)
+- Store under `$HOME/linux`; show requirement checkmarks; resume partial downloads
+- Play internal releases default to `completed` so testers get updates immediately
+- SSH / SFTP sessions untouched
+
 ## 1.1.1
 
 - Release workflow uploads the signed AAB to Google Play via Workload Identity (draft on internal by default)

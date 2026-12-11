@@ -350,6 +350,7 @@ class SessionManager extends ChangeNotifier {
     final s = LocalTerminalSession(
       settings: settings,
       kind: LocalShellKind.androidShell,
+      linuxEnv: linuxEnv,
     );
     s.addListener(notifyListeners);
     sessions.add(s);

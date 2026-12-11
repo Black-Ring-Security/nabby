@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabby/services/deb_extract.dart';
 import 'package:nabby/services/linux_env.dart';
@@ -47,6 +48,41 @@ void main() {
     expect(argv, contains('-r'));
     expect(argv, contains('/bin/bash'));
     expect(argv.last, '-l');
+    expect(argv, contains('HOME=/root'));
+  });
+
+  test('displayPath rewrites app home as \$HOME', () {
+    final env = LinuxEnvService();
+    // Simulate refresh() home assignment via private field through install path:
+    // use a temp dir and the public API after setting via mirror of refresh layout.
+    final home = Directory.systemTemp.createTempSync('nabby-home-');
+    addTearDown(() => home.deleteSync(recursive: true));
+    // ignore: invalid_use_of_visible_for_testing_member
+    env.debugSetHomeForTest(home);
+    final linux = '${home.path}/linux/cache/ubuntu.tar.xz';
+    expect(env.displayPath(linux), '\$HOME/linux/cache/ubuntu.tar.xz');
+    expect(env.displayPath(home.path), '\$HOME');
+    expect(env.displayPath('/other/path'), '/other/path');
+  });
+
+  test('extractFileToDisk unpacks tar.xz without busybox', () async {
+    final work = Directory.systemTemp.createTempSync('nabby-tar-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final rootfs = Directory('${work.path}/payload/etc')..createSync(recursive: true);
+    File('${rootfs.path}/os-release').writeAsStringSync('NAME=Ubuntu\n');
+    final tarPath = '${work.path}/ubuntu.tar.xz';
+    final packed = await Process.run('tar', [
+      '-cJf',
+      tarPath,
+      '-C',
+      work.path,
+      'payload',
+    ]);
+    expect(packed.exitCode, 0, reason: '${packed.stderr}');
+
+    final out = Directory('${work.path}/out')..createSync();
+    await extractFileToDisk(tarPath, out.path, throwOnError: true);
+    expect(File('${out.path}/payload/etc/os-release').existsSync(), isTrue);
   });
 
   test('deb extract pulls Termux usr files into prefix', () async {

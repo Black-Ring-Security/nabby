@@ -1,0 +1,4 @@
+• Fixed Linux env “Permission denied” when extracting Ubuntu (no busybox tar)
+• Ubuntu install stores under $HOME/linux with clear requirement checkmarks
+• Downloads resume from partial files instead of restarting every time
+• SSH sessions unchanged

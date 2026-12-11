@@ -124,7 +124,8 @@ jobs:
           # Default internal: production often fails API "Precondition check" until
           # Play Console declarations / closed testing are complete.
           track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'internal' }}
-          status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
+          # completed = available to internal testers immediately
+          status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'completed' }}
           releaseName: ${{ github.ref_name }}
           whatsNewDirectory: dist/whatsnew
           # Do not set changesNotSentForReview — Play rejects it when the app
@@ -139,7 +140,7 @@ jobs:
           packageName: com.blackringsecurity.nabby
           releaseFiles: dist/Nabby-*.aab
           track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'internal' }}
-          status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
+          status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'completed' }}
           releaseName: ${{ github.ref_name }}
           whatsNewDirectory: dist/whatsnew
 
