@@ -174,9 +174,9 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
                 ),
               const SizedBox(height: 12),
               Text(
-                'First install downloads Ubuntu + proot into \$HOME/linux '
-                '(~200–400 MB depending on ABI). Cached files resume and keep '
-                'their checkmarks. Nothing is written outside the app home.',
+                'proot is bundled with the app. First install only downloads '
+                'the Ubuntu rootfs into \$HOME/linux (~200–400 MB). Cached '
+                'downloads resume and keep their checkmarks. SSH is untouched.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: cs.outline,
                     ),

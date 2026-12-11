@@ -1,0 +1,3 @@
+• Fixed Linux env execvp Permission denied (proot now runs from native libs)
+• Local Terminal shows ~ as HOME instead of the package path
+• Ubuntu download still resumes; SSH sessions unchanged

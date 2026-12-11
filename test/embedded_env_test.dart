@@ -19,7 +19,7 @@ void main() {
 
   test('login argv mirrors proot-distro login ubuntu', () {
     final argv = [
-      '/prefix/bin/proot',
+      '/data/app/…/lib/arm64/libproot.so',
       '--link2symlink',
       '-0',
       '-r',
@@ -44,7 +44,7 @@ void main() {
       '/bin/bash',
       '-l',
     ];
-    expect(argv.first, endsWith('/bin/proot'));
+    expect(argv.first, endsWith('libproot.so'));
     expect(argv, contains('-r'));
     expect(argv, contains('/bin/bash'));
     expect(argv.last, '-l');

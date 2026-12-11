@@ -1,0 +1,3 @@
+• إصلاح execvp Permission denied لـ Linux env (proot من native libs)
+• الترمنال المحلي يعرض ~ كـ HOME بدل مسار الباكج
+• استئناف تنزيل أوبنتو كما هو؛ جلسات SSH بدون تغيير

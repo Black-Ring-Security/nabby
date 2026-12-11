@@ -10,7 +10,6 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/profile.dart';
-import 'deb_extract.dart';
 
 /// Status of the embedded Ubuntu (proot-distro style) environment.
 enum LinuxEnvStatus { checking, missing, installing, ready, failed }
@@ -30,16 +29,16 @@ class LinuxInstallStep {
   LinuxInstallStepState state;
 }
 
-/// Manages Nabby's embedded Ubuntu rootfs + proot under app `$HOME`.
+/// Manages Nabby's embedded Ubuntu rootfs under app `$HOME`, using proot
+/// binaries shipped as `jniLibs` (`libproot.so`) so Android 10+ can exec them.
 ///
 /// Layout:
 /// ```
 /// $HOME/linux/
-///   prefix/bin/proot
-///   prefix/bin/busybox
-///   prefix/lib/…
 ///   rootfs/ubuntu/   # extracted Ubuntu noble
-///   cache/           # downloaded debs + tarballs (resumable)
+///   cache/           # downloaded tarballs (resumable)
+/// nativeLibraryDir/
+///   libproot.so, libproot-loader.so, libtalloc.so, …
 /// ```
 class LinuxEnvService extends ChangeNotifier {
   LinuxEnvService();
@@ -47,7 +46,6 @@ class LinuxEnvService extends ChangeNotifier {
   static const _channel = MethodChannel('nabby/linux_env');
   static const _prootDistroVersion = 'v4.18.0';
   static const _ubuntuCodename = 'noble';
-  static const _termuxPool = 'https://packages.termux.dev/apt/termux-main';
 
   /// Official proot-distro Ubuntu rootfs tarballs (same as Termux).
   static const _rootfsUrls = {
@@ -67,44 +65,12 @@ class LinuxEnvService extends ChangeNotifier {
         '3a769bce23985effb504140d43b6ddd73dac9e261d1932894afa31de81e45414',
   };
 
-  /// Termux package filenames per ABI (resolved at install time if needed).
-  static const _debFilenames = {
-    'proot': {
-      'aarch64': 'pool/main/p/proot/proot_5.1.107.105_aarch64.deb',
-      'arm': 'pool/main/p/proot/proot_5.1.107.105_arm.deb',
-      'x86_64': 'pool/main/p/proot/proot_5.1.107.105_x86_64.deb',
-    },
-    'busybox': {
-      'aarch64': 'pool/main/b/busybox/busybox_1.38.0-1_aarch64.deb',
-      'arm': 'pool/main/b/busybox/busybox_1.38.0-1_arm.deb',
-      'x86_64': 'pool/main/b/busybox/busybox_1.38.0-1_x86_64.deb',
-    },
-    'libtalloc': {
-      'aarch64': 'pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb',
-      'arm': 'pool/main/libt/libtalloc/libtalloc_2.5.0_arm.deb',
-      'x86_64': 'pool/main/libt/libtalloc/libtalloc_2.5.0_x86_64.deb',
-    },
-    'libandroid-shmem': {
-      'aarch64':
-          'pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb',
-      'arm': 'pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_arm.deb',
-      'x86_64':
-          'pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_x86_64.deb',
-    },
-  };
-
-  static const packageSteps = [
-    'busybox',
-    'libtalloc',
-    'libandroid-shmem',
-    'proot',
-  ];
-
   LinuxEnvStatus status = LinuxEnvStatus.checking;
   String? error;
   String progressLabel = '';
   double progress = 0;
   String? abi;
+  String? nativeLibraryDir;
   Directory? _home;
   Directory? _root;
   final List<LinuxInstallStep> steps = [];
@@ -123,16 +89,29 @@ class LinuxEnvService extends ChangeNotifier {
   }
 
   Directory get root => _root!;
-  Directory get prefixDir => Directory('${root.path}/prefix');
-  Directory get binDir => Directory('${prefixDir.path}/bin');
-  Directory get libDir => Directory('${prefixDir.path}/lib');
   Directory get rootfsDir => Directory('${root.path}/rootfs/ubuntu');
   Directory get cacheDir => Directory('${root.path}/cache');
-  File get prootBin => File('${binDir.path}/proot');
-  File get busyboxBin => File('${binDir.path}/busybox');
   File get markerFile => File('${root.path}/ubuntu.ready');
 
+  File get prootBin {
+    final dir = nativeLibraryDir;
+    if (dir == null || dir.isEmpty) {
+      return File('${root.path}/prefix/bin/proot'); // legacy fallback
+    }
+    return File('$dir/libproot.so');
+  }
+
+  File get prootLoader {
+    final dir = nativeLibraryDir ?? '';
+    return File('$dir/libproot-loader.so');
+  }
+
   bool get isReady => status == LinuxEnvStatus.ready;
+
+  bool get hasNativeProot =>
+      nativeLibraryDir != null &&
+      nativeLibraryDir!.isNotEmpty &&
+      File('${nativeLibraryDir!}/libproot.so').existsSync();
 
   /// Rewrites absolute app paths to `$HOME/…` for user-facing messages.
   String displayPath(String absolute) {
@@ -149,8 +128,7 @@ class LinuxEnvService extends ChangeNotifier {
     steps
       ..clear()
       ..addAll([
-        for (final name in packageSteps)
-          LinuxInstallStep(id: name, label: 'Package · $name'),
+        LinuxInstallStep(id: 'proot', label: 'proot runtime (bundled)'),
         LinuxInstallStep(id: 'ubuntu-download', label: 'Ubuntu rootfs download'),
         LinuxInstallStep(id: 'ubuntu-extract', label: 'Extract Ubuntu'),
       ]);
@@ -171,19 +149,23 @@ class LinuxEnvService extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      // `$HOME` = app support dir; linux lives under `$HOME/linux`.
       _home = await getApplicationSupportDirectory();
       _root = Directory('${_home!.path}/linux');
       abi = await _detectAbi();
+      nativeLibraryDir = await _nativeLibDir();
       _resetSteps();
       await _markCachedSteps();
       if (await markerFile.exists() &&
           await Directory('${rootfsDir.path}/etc').exists() &&
-          await prootBin.exists()) {
+          hasNativeProot) {
         status = LinuxEnvStatus.ready;
         for (final s in steps) {
           s.state = LinuxInstallStepState.done;
         }
+      } else if (!hasNativeProot) {
+        status = LinuxEnvStatus.failed;
+        error =
+            'Bundled proot runtime missing (libproot.so). Reinstall the app.';
       } else {
         status = LinuxEnvStatus.missing;
       }
@@ -194,14 +176,19 @@ class LinuxEnvService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _markCachedSteps() async {
-    final arch = abi ?? await _detectAbi();
-    for (final name in packageSteps) {
-      final deb = File('${cacheDir.path}/$name-$arch.deb');
-      if (await deb.exists() && await deb.length() > 0) {
-        _setStep(name, LinuxInstallStepState.done);
-      }
+  Future<String?> _nativeLibDir() async {
+    try {
+      return await _channel.invokeMethod<String>('getNativeLibraryDir');
+    } catch (_) {
+      return null;
     }
+  }
+
+  Future<void> _markCachedSteps() async {
+    if (hasNativeProot) {
+      _setStep('proot', LinuxInstallStepState.done);
+    }
+    final arch = abi ?? await _detectAbi();
     final tarball = File(
       '${cacheDir.path}/ubuntu-$_ubuntuCodename-$arch.tar.xz',
     );
@@ -224,30 +211,6 @@ class LinuxEnvService extends ChangeNotifier {
     return 'aarch64';
   }
 
-  Future<void> _chmodX(String path) async {
-    try {
-      await _channel.invokeMethod('chmodX', {'path': path});
-    } catch (_) {
-      try {
-        await Process.run('chmod', ['755', path]);
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _chmodTree(String path) async {
-    try {
-      await _channel.invokeMethod('chmodTree', {'path': path});
-      return;
-    } catch (_) {}
-    final dir = Directory(path);
-    if (!await dir.exists()) return;
-    await for (final entity in dir.list(recursive: true, followLinks: false)) {
-      if (entity is File) {
-        await _chmodX(entity.path);
-      }
-    }
-  }
-
   String _friendlyError(Object e) {
     final raw = e.toString();
     final home = _home?.path;
@@ -255,7 +218,7 @@ class LinuxEnvService extends ChangeNotifier {
     return raw.split(home).join('\$HOME');
   }
 
-  /// Installs proot stack + Ubuntu rootfs into `$HOME/linux`.
+  /// Downloads + extracts Ubuntu rootfs into `$HOME/linux` (proot is bundled).
   Future<void> install({http.Client? client}) async {
     final httpClient = client ?? http.Client();
     status = LinuxEnvStatus.installing;
@@ -268,45 +231,27 @@ class LinuxEnvService extends ChangeNotifier {
       if (_root == null || _home == null) {
         throw StateError('linux home not initialized');
       }
+      if (!hasNativeProot) {
+        throw StateError(
+          'Bundled proot runtime missing. Reinstall Nabby from Play/GitHub.',
+        );
+      }
       final arch = abi ?? await _detectAbi();
       if (!_rootfsUrls.containsKey(arch)) {
         throw StateError('Unsupported CPU architecture: $arch');
       }
 
       _resetSteps();
-      await _markCachedSteps();
-
-      await prefixDir.create(recursive: true);
+      _setStep('proot', LinuxInstallStepState.done);
       await cacheDir.create(recursive: true);
-      await rootfsDir.create(recursive: true);
       await Directory('${root.path}/tmp').create(recursive: true);
+      await Directory('${root.path}/l2s').create(recursive: true);
 
-      // 1) Termux packages → private prefix (proot + libs + busybox)
-      for (var i = 0; i < packageSteps.length; i++) {
-        final name = packageSteps[i];
-        progressLabel = 'Installing $name…';
-        progress = 0.05 + (i / packageSteps.length) * 0.25;
-        _setStep(name, LinuxInstallStepState.running);
-        notifyListeners();
-        await _installDeb(name, arch, httpClient);
-        _setStep(name, LinuxInstallStepState.done);
-      }
-
-      await _chmodTree(binDir.path);
-      await _chmodTree(libDir.path);
-
-      if (!await prootBin.exists()) {
-        throw StateError('proot binary missing after package install');
-      }
-      await _chmodX(prootBin.path);
-      if (await busyboxBin.exists()) await _chmodX(busyboxBin.path);
-
-      // 2) Ubuntu rootfs (resumable download + Dart extract — no busybox tar)
       final tarball = File(
         '${cacheDir.path}/ubuntu-$_ubuntuCodename-$arch.tar.xz',
       );
       progressLabel = 'Downloading Ubuntu $_ubuntuCodename…';
-      progress = 0.35;
+      progress = 0.1;
       _setStep('ubuntu-download', LinuxInstallStepState.running);
       notifyListeners();
       await _downloadFile(
@@ -315,14 +260,14 @@ class LinuxEnvService extends ChangeNotifier {
         expectedSha256: _rootfsSha256[arch],
         client: httpClient,
         onProgress: (p) {
-          progress = 0.35 + p * 0.45;
+          progress = 0.1 + p * 0.7;
           notifyListeners();
         },
       );
       _setStep('ubuntu-download', LinuxInstallStepState.done);
 
       progressLabel = 'Extracting Ubuntu…';
-      progress = 0.82;
+      progress = 0.85;
       _setStep('ubuntu-extract', LinuxInstallStepState.running);
       notifyListeners();
       await _extractRootfs(tarball);
@@ -334,6 +279,7 @@ class LinuxEnvService extends ChangeNotifier {
           'codename': _ubuntuCodename,
           'abi': arch,
           'prootDistro': _prootDistroVersion,
+          'proot': 'jniLibs/libproot.so',
           'home': '\$HOME/linux',
           'installedAt': DateTime.now().toUtc().toIso8601String(),
         }),
@@ -357,20 +303,6 @@ class LinuxEnvService extends ChangeNotifier {
     } finally {
       if (client == null) httpClient.close();
     }
-  }
-
-  Future<void> _installDeb(
-    String name,
-    String arch,
-    http.Client client,
-  ) async {
-    final rel = _debFilenames[name]?[arch];
-    if (rel == null) throw StateError('No $name package for $arch');
-    final url = '$_termuxPool/$rel';
-    final deb = File('${cacheDir.path}/$name-$arch.deb');
-    await _downloadFile(url, deb, client: client);
-    await DebExtract.extractToPrefix(deb, prefixDir);
-    await _chmodTree(binDir.path);
   }
 
   Future<String> _fileSha256(File file) async {
@@ -402,7 +334,6 @@ class LinuxEnvService extends ChangeNotifier {
         } catch (_) {}
         await dest.delete();
       } else if (await dest.length() > 1024) {
-        // Debs without checksum: keep non-empty cache.
         onProgress?.call(1);
         return;
       }
@@ -424,7 +355,6 @@ class LinuxEnvService extends ChangeNotifier {
     if (res.statusCode == 206) {
       append = existing > 0;
     } else if (res.statusCode == 200) {
-      // Full body — restart partial.
       existing = 0;
       append = false;
       if (await partial.exists()) await partial.delete();
@@ -447,9 +377,8 @@ class LinuxEnvService extends ChangeNotifier {
     }
 
     final totalHeader = res.contentLength ?? 0;
-    final total = append && totalHeader > 0
-        ? existing + totalHeader
-        : totalHeader;
+    final total =
+        append && totalHeader > 0 ? existing + totalHeader : totalHeader;
     final sink = partial.openWrite(
       mode: append ? FileMode.append : FileMode.write,
     );
@@ -480,13 +409,11 @@ class LinuxEnvService extends ChangeNotifier {
       try {
         await sink.close();
       } catch (_) {}
-      // Keep .partial so the next attempt can resume.
       rethrow;
     }
   }
 
   /// Extracts Ubuntu with the Dart `archive` package (no native busybox tar).
-  /// Avoids Android "Permission denied" when spawning Termux busybox.
   Future<void> _extractRootfs(File tarball) async {
     if (await rootfsDir.exists()) {
       await rootfsDir.delete(recursive: true);
@@ -509,14 +436,9 @@ class LinuxEnvService extends ChangeNotifier {
       );
     }
 
-    // proot-distro tarballs often wrap a single top-level folder.
     Directory source = staging;
     if (!await Directory('${staging.path}/etc').exists()) {
-      final kids = staging
-          .listSync()
-          .whereType<Directory>()
-          .where((d) => !d.path.endsWith('/.') && !d.path.endsWith('/..'))
-          .toList();
+      final kids = staging.listSync().whereType<Directory>().toList();
       if (kids.length == 1 &&
           await Directory('${kids.first.path}/etc').exists()) {
         source = kids.first;
@@ -582,6 +504,19 @@ class LinuxEnvService extends ChangeNotifier {
       '/bin/bash',
       '-l',
     ];
+  }
+
+  /// Host-side env for launching bundled proot (Android W^X safe).
+  Map<String, String> prootHostEnv() {
+    final lib = nativeLibraryDir ?? '';
+    return {
+      'PROOT_TMP_DIR': '${root.path}/tmp',
+      'PROOT_L2S_DIR': '${root.path}/l2s',
+      'PROOT_LOADER': '$lib/libproot-loader.so',
+      'LD_LIBRARY_PATH': lib,
+      'HOME': homeDir.path,
+      'TMPDIR': '${root.path}/tmp',
+    };
   }
 
   /// Synthetic profile used for the Linux env terminal tab.

@@ -51,6 +51,14 @@ android {
             }
         }
     }
+
+    // Required so libproot.so etc. are extracted to nativeLibraryDir and
+    // can be execve()'d (Android 10+ W^X blocks exec from filesDir).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {
