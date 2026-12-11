@@ -1,1 +1,5 @@
-Google Play auto-upload on release tags (Workload Identity). Same features as 1.1.0.
+• Local Terminal — Termux-style shell on the device
+• Linux env — one-tap embedded Ubuntu
+• SFTP opens as a workspace tab and remembers the last folder
+• Terminal text selection & copy (long-press / SEL key)
+• Downloads go to Download/Nabby with streaming for large files

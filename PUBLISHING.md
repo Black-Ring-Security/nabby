@@ -127,7 +127,7 @@ echo "PLAY_SERVICE_ACCOUNT=${SA_EMAIL}"
 | `en-US/images/icon.png` | App icon 512×512 |
 | `en-US/images/featureGraphic.png` | Feature graphic 1024×500 |
 | `en-US/images/phoneScreenshots/` | لقطات الشاشة (2-8، مقاس 1080×2160) |
-| `*/changelogs/<versionCode>.txt` | Release notes |
+| `*/changelogs/<versionCode>.txt` | Release notes (CI copies these into Play `whatsnew-en-US` / `whatsnew-ar` automatically) |
 
 أضف العربية من **Store presence → Main store listing → Manage translations → Arabic**.
 

@@ -2,7 +2,8 @@
 
 ## 1.1.1
 
-- Release workflow uploads the signed AAB to Google Play via Workload Identity (draft on production by default)
+- Release workflow uploads the signed AAB to Google Play via Workload Identity (draft on internal by default)
+- Play release notes (en-US + ar) upload automatically from `fastlane/metadata/android/*/changelogs/<versionCode>.txt`
 
 ## 1.1.0
 

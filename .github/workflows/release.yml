@@ -81,6 +81,23 @@ jobs:
           cp build/app/outputs/bundle/release/app-release.aab "dist/Nabby-$VERSION.aab"
           (cd dist && sha256sum * > SHA256SUMS.txt)
 
+      # Play Console release notes from fastlane changelogs/<versionCode>.txt
+      - name: Prepare Play whatsnew
+        id: whatsnew
+        run: |
+          VC=$(grep -E '^version:' pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')
+          mkdir -p dist/whatsnew
+          for locale in en-US ar; do
+            src="fastlane/metadata/android/${locale}/changelogs/${VC}.txt"
+            if [ ! -f "$src" ]; then
+              echo "::error::Missing Play release notes: $src"
+              exit 1
+            fi
+            cp "$src" "dist/whatsnew/whatsnew-${locale}"
+          done
+          echo "Prepared whatsnew for versionCode=$VC"
+          ls -la dist/whatsnew/
+
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
@@ -109,6 +126,7 @@ jobs:
           track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'internal' }}
           status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
+          whatsNewDirectory: dist/whatsnew
           # Do not set changesNotSentForReview — Play rejects it when the app
           # auto-sends changes for review ("must not be set").
 
@@ -123,6 +141,7 @@ jobs:
           track: ${{ env.PLAY_TRACK != '' && env.PLAY_TRACK || 'internal' }}
           status: ${{ env.PLAY_STATUS != '' && env.PLAY_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
+          whatsNewDirectory: dist/whatsnew
 
       - name: Play upload skipped
         if: ${{ steps.auth.outcome != 'success' && env.PLAY_JSON == '' }}
