@@ -64,7 +64,40 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nabby/linux_env").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAbi" -> result.success(primaryAbi())
+                    "chmodX" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.error("bad_args", "path is required", null)
+                        } else {
+                            try {
+                                val ok = File(path).setExecutable(true, false)
+                                result.success(ok)
+                            } catch (e: Exception) {
+                                result.error("chmod_failed", e.message, null)
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         handleIntent(intent)
+    }
+
+    /** Maps Android ABI → proot-distro / Termux package ABI names. */
+    private fun primaryAbi(): String {
+        val raw = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
+        return when {
+            raw.startsWith("arm64") || raw == "aarch64" -> "aarch64"
+            raw.startsWith("armeabi") || raw == "armv7l" || raw == "arm" -> "arm"
+            raw.startsWith("x86_64") -> "x86_64"
+            raw.startsWith("x86") -> "x86_64" // best-effort; no i686 rootfs
+            else -> "aarch64"
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

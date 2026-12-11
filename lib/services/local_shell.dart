@@ -1,0 +1,190 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_pty/flutter_pty.dart';
+import 'package:xterm/xterm.dart';
+
+import 'interactive_terminal.dart';
+import 'linux_env.dart';
+import 'settings.dart';
+
+enum LocalShellKind { androidShell, linuxEnv }
+
+/// A Termux-style local terminal tab backed by a real PTY (not SSH).
+class LocalTerminalSession extends InteractiveTerminalSession {
+  LocalTerminalSession({
+    required this.settings,
+    required this.kind,
+    this.linuxEnv,
+  }) : terminal = Terminal(maxLines: settings.scrollback),
+       super(
+         kind == LocalShellKind.linuxEnv
+             ? LinuxEnvService.profile()
+             : LinuxEnvService.localShellProfile(),
+       ) {
+    controller = TerminalController();
+    wireTerminal(vibrateOnBell: settings.vibrateOnBell);
+    terminal.onOutput = _onInput;
+    terminal.onResize = (w, h, pw, ph) {
+      _pty?.resize(h, w);
+    };
+  }
+
+  final AppSettings settings;
+  final LocalShellKind kind;
+  final LinuxEnvService? linuxEnv;
+
+  @override
+  final Terminal terminal;
+  @override
+  late final TerminalController controller;
+
+  @override
+  bool get isLocal => true;
+
+  @override
+  List<String> get activeForwards => const [];
+
+  Pty? _pty;
+  StreamSubscription? _outSub;
+  bool _closed = false;
+
+  @override
+  String get title {
+    if (remoteTitle?.isNotEmpty == true) return remoteTitle!;
+    return profile.displayName;
+  }
+
+  void _log(String line) => terminal.write('\x1b[36m$line\x1b[0m\r\n');
+
+  void _onInput(String data) {
+    data = applyLatches(data);
+    final pty = _pty;
+    if (pty == null) {
+      if ((state == SessionState.disconnected || state == SessionState.failed) &&
+          (data == '\r' || data == '\n')) {
+        connect();
+      }
+      return;
+    }
+    pty.write(Uint8List.fromList(utf8.encode(data)));
+  }
+
+  @override
+  Future<void> connect() async {
+    if (_closed) return;
+    await _teardown();
+    state = SessionState.connecting;
+    error = null;
+    notifyListeners();
+    try {
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 500),
+        onTimeout: () {},
+      );
+
+      late final String executable;
+      late final List<String> arguments;
+      String? workingDirectory;
+      Map<String, String>? environment;
+
+      if (kind == LocalShellKind.linuxEnv) {
+        final env = linuxEnv;
+        if (env == null || !env.isReady) {
+          throw StateError(
+            'Ubuntu is not installed yet. Open Linux env setup first.',
+          );
+        }
+        final argv = env.loginArgv();
+        executable = argv.first;
+        arguments = argv.skip(1).toList();
+        workingDirectory = env.root.path;
+        environment = {
+          'PROOT_TMP_DIR': '${env.root.path}/tmp',
+          'PROOT_L2S_DIR': '${env.root.path}/l2s',
+          'LD_LIBRARY_PATH': '${env.root.path}/prefix/lib',
+          'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
+          'HOME': env.root.path,
+          'TMPDIR': '${env.root.path}/tmp',
+        };
+        await Directory('${env.root.path}/tmp').create(recursive: true);
+        await Directory('${env.root.path}/l2s').create(recursive: true);
+        _log('● Linux env · Ubuntu (proot)');
+        _log('  equivalent to: proot-distro login ubuntu');
+      } else {
+        executable = Platform.isAndroid
+            ? '/system/bin/sh'
+            : (Platform.environment['SHELL'] ?? 'bash');
+        arguments = const [];
+        workingDirectory = Directory.systemTemp.path;
+        environment = {
+          'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
+          'HOME': workingDirectory,
+          'PATH': Platform.isAndroid
+              ? '/system/bin:/system/xbin:/vendor/bin'
+              : (Platform.environment['PATH'] ?? '/usr/bin:/bin'),
+        };
+        _log('● Local Terminal');
+        _log('  shell: $executable');
+      }
+
+      final pty = Pty.start(
+        executable,
+        arguments: arguments,
+        workingDirectory: workingDirectory,
+        environment: environment,
+        columns: terminal.viewWidth.clamp(20, 500),
+        rows: terminal.viewHeight.clamp(5, 200),
+      );
+      _pty = pty;
+      _outSub = pty.output
+          .cast<List<int>>()
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .listen(terminal.write);
+
+      state = SessionState.connected;
+      notifyListeners();
+
+      pty.exitCode.then((code) {
+        if (_closed) return;
+        state = SessionState.disconnected;
+        _pty = null;
+        terminal.write(
+          '\r\n\x1b[33m● Session closed (exit $code)\x1b[0m\r\n',
+        );
+        terminal.write('\x1b[36mPress Enter to restart\x1b[0m\r\n');
+        notifyListeners();
+      });
+    } catch (e) {
+      error = e.toString();
+      state = SessionState.failed;
+      terminal.write('\r\n\x1b[31m✖ ${error!}\x1b[0m\r\n');
+      terminal.write('\x1b[36mPress Enter to retry\x1b[0m\r\n');
+      await _teardown();
+      notifyListeners();
+    }
+  }
+
+  Future<void> _teardown() async {
+    await _outSub?.cancel();
+    _outSub = null;
+    _pty?.kill();
+    _pty = null;
+  }
+
+  @override
+  Future<void> close() async {
+    _closed = true;
+    await _teardown();
+  }
+
+  @override
+  void dispose() {
+    close();
+    controller.dispose();
+    super.dispose();
+  }
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Local Terminal: embedded Termux-style shell on the phone (PTY + extra keys), without touching SSH sessions
+- Linux env: one-tap Ubuntu login inside Nabby (`proot-distro login ubuntu` equivalent), with an on-demand installer for the embedded Ubuntu library
 - SFTP now opens as a workspace tab (next to terminal tabs) and remembers the last folder per host, even after the app restarts
 - Back button closes SFTP instead of navigating up a folder; an explicit Up button stays on the breadcrumb bar
 - Terminal selection mode: select and copy text by long-press/drag without the keyboard resizing the screen. Copy / Select all / Done bar, plus a SEL key on the extra keys row

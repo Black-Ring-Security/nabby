@@ -11,6 +11,7 @@ import '../services/settings.dart';
 import '../services/store.dart';
 import 'dialogs.dart';
 import 'extra_keys.dart';
+import 'linux_env_screen.dart';
 import 'profile_edit_screen.dart' show editForward;
 import 'sftp_screen.dart';
 
@@ -22,8 +23,8 @@ class TerminalScreen extends StatefulWidget {
 }
 
 class _TerminalScreenState extends State<TerminalScreen> {
-  final Map<TerminalSession, FocusNode> _focus = {};
-  final Set<TerminalSession> _selectMode = {};
+  final Map<InteractiveTerminalSession, FocusNode> _focus = {};
+  final Set<InteractiveTerminalSession> _selectMode = {};
   final Map<int, Offset> _pointers = {};
   double? _pinchStartDistance;
   double _pinchStartFont = 13;
@@ -43,10 +44,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
     super.dispose();
   }
 
-  FocusNode _focusFor(TerminalSession s) =>
+  FocusNode _focusFor(InteractiveTerminalSession s) =>
       _focus.putIfAbsent(s, FocusNode.new);
 
-  Future<void> _paste(TerminalSession s) async {
+  Future<void> _paste(InteractiveTerminalSession s) async {
     final warn = context.read<AppSettings>().warnOnMultilinePaste;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
@@ -64,7 +65,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     s.terminal.paste(text);
   }
 
-  void _copy(TerminalSession s) {
+  void _copy(InteractiveTerminalSession s) {
     final sel = s.controller.selection;
     if (sel == null) {
       toast('Nothing selected. Long-press to select text.');
@@ -75,7 +76,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     toast('Copied');
   }
 
-  void _selectAll(TerminalSession s) {
+  void _selectAll(InteractiveTerminalSession s) {
     final b = s.terminal.buffer;
     s.controller.setSelection(
       b.createAnchor(0, 0),
@@ -85,7 +86,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   /// Selection mode hides the keyboard so long-press/drag selecting text does
   /// not fight with the keyboard resizing the terminal.
-  void _toggleSelectMode(TerminalSession s, {bool? on}) {
+  void _toggleSelectMode(InteractiveTerminalSession s, {bool? on}) {
     final enable = on ?? !_selectMode.contains(s);
     setState(() {
       if (enable) {
@@ -113,7 +114,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         return;
       }
     }
-    if (s is TerminalSession) {
+    if (s is InteractiveTerminalSession) {
       _selectMode.remove(s);
       _focus.remove(s)?.dispose();
     }
@@ -124,12 +125,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
   Future<void> _newTab() async {
     final store = context.read<Store>();
     final mgr = context.read<SessionManager>();
-    final p = await showModalBottomSheet<SshProfile>(
+    final choice = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.6,
+        initialChildSize: 0.65,
         builder: (ctx, sc) => ListView(
           controller: sc,
           children: [
@@ -139,13 +140,25 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
+            ListTile(
+              leading: const Icon(Icons.phonelink_setup),
+              title: const Text('Local Terminal'),
+              subtitle: const Text('Android shell · Termux-style'),
+              onTap: () => Navigator.pop(ctx, 'local'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_outlined),
+              title: const Text('Linux env'),
+              subtitle: const Text('Ubuntu · proot-distro login'),
+              onTap: () => Navigator.pop(ctx, 'linux'),
+            ),
             if (mgr.activeTerminal != null)
               ListTile(
                 leading: const Icon(Icons.copy_all),
                 title: Text(
                   'Duplicate "${mgr.activeTerminal!.profile.displayName}"',
                 ),
-                onTap: () => Navigator.pop(ctx, mgr.activeTerminal!.profile),
+                onTap: () => Navigator.pop(ctx, mgr.activeTerminal),
               ),
             const Divider(),
             for (final p in store.profiles)
@@ -164,11 +177,30 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
       ),
     );
-    if (p != null) mgr.open(p);
+    if (choice == null || !mounted) return;
+    if (choice == 'local') {
+      mgr.openLocalShell();
+    } else if (choice == 'linux') {
+      await mgr.linuxEnv.refresh();
+      if (!mounted) return;
+      if (mgr.linuxEnv.isReady) {
+        mgr.openLinuxEnv();
+      } else {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const LinuxEnvScreen()),
+        );
+      }
+    } else if (choice is InteractiveTerminalSession) {
+      mgr.duplicate(choice);
+    } else if (choice is SshProfile) {
+      mgr.open(choice);
+    }
   }
 
   void _onPointerDown(PointerDownEvent e) {
-    if (context.read<SessionManager>().active is! TerminalSession) return;
+    if (context.read<SessionManager>().active is! InteractiveTerminalSession) {
+      return;
+    }
     _pointers[e.pointer] = e.position;
     if (_pointers.length == 2) {
       final pts = _pointers.values.toList();
@@ -213,7 +245,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     );
     final theme = scheme.toTerminalTheme();
 
-    final terminal = active is TerminalSession ? active : null;
+    final InteractiveTerminalSession? terminal =
+        active is InteractiveTerminalSession ? active : null;
 
     return Scaffold(
       backgroundColor: scheme.background,
@@ -241,7 +274,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       index: mgr.activeIndex.clamp(0, mgr.sessions.length - 1),
                       children: [
                         for (final t in mgr.sessions)
-                          if (t is TerminalSession)
+                          if (t is InteractiveTerminalSession)
                             _SessionView(
                               key: ObjectKey(t),
                               session: t,
@@ -301,7 +334,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     );
   }
 
-  Widget _selectionBar(TerminalSession s) {
+  Widget _selectionBar(InteractiveTerminalSession s) {
     return ListenableBuilder(
       listenable: s.controller,
       builder: (_, _) {
@@ -369,7 +402,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     ],
   );
 
-  Widget _menu(TerminalSession s) {
+  Widget _menu(InteractiveTerminalSession s) {
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_vert, size: 20),
       onSelected: (v) async {
@@ -410,10 +443,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
         }
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(
-          value: 'sftp',
-          child: _MenuRow(Icons.folder_open, 'SFTP files'),
-        ),
+        if (s.supportsSftp)
+          const PopupMenuItem(
+            value: 'sftp',
+            child: _MenuRow(Icons.folder_open, 'SFTP files'),
+          ),
         const PopupMenuItem(
           value: 'paste',
           child: _MenuRow(Icons.content_paste, 'Paste'),
@@ -446,7 +480,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           value: 'keys',
           child: _MenuRow(Icons.keyboard_alt_outlined, 'Toggle extra keys'),
         ),
-        if (s.state == SessionState.connected)
+        if (s.supportsForwards && s.state == SessionState.connected)
           const PopupMenuItem(
             value: 'forward',
             child: _MenuRow(Icons.swap_horiz, 'Add port forward'),
@@ -494,7 +528,7 @@ class _SessionView extends StatelessWidget {
     required this.selectMode,
   });
 
-  final TerminalSession session;
+  final InteractiveTerminalSession session;
   final FocusNode focusNode;
   final TerminalTheme theme;
   final AppSettings settings;

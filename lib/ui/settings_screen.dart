@@ -13,6 +13,7 @@ import '../services/store.dart';
 import '../services/tabby_import.dart';
 import '../services/updates.dart';
 import 'dialogs.dart';
+import 'linux_env_screen.dart';
 import 'scheme_picker.dart';
 
 const accentColors = [
@@ -189,6 +190,15 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           _header(context, 'Terminal'),
+          ListTile(
+            title: const Text('Linux env'),
+            subtitle: const Text('Embedded Ubuntu · install / open / remove'),
+            leading: const Icon(Icons.cloud_outlined),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const LinuxEnvScreen()),
+            ),
+          ),
           SwitchListTile(
             title: const Text('Extra keys bar'),
             subtitle: const Text('ESC, TAB, CTRL, ALT, arrows, F-keys'),

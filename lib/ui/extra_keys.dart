@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
-import '../services/session.dart';
+import '../services/interactive_terminal.dart';
 
 /// Termux-style row of keys missing from phone keyboards.
 class ExtraKeysBar extends StatelessWidget {
@@ -13,7 +13,7 @@ class ExtraKeysBar extends StatelessWidget {
     this.onSelect,
   });
 
-  final TerminalSession session;
+  final InteractiveTerminalSession session;
   final VoidCallback onPaste;
   final VoidCallback? onSelect;
 
