@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Release workflow can upload the signed AAB to Google Play automatically when `PLAY_SERVICE_ACCOUNT_JSON` is configured
+
 ## 1.1.0
 
 - Local Terminal: embedded Termux-style shell on the phone (PTY + extra keys), without touching SSH sessions
