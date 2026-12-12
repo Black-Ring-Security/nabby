@@ -458,6 +458,88 @@ class LinuxEnvService extends ChangeNotifier {
         'Ubuntu rootfs looks incomplete (no /etc). Try reinstalling.',
       );
     }
+
+    // Dart/archive extract often drops +x; proot then errors:
+    // "'/usr/bin/env' is not executable".
+    await fixRootfsExecBits();
+  }
+
+  Future<void> _chmodX(String path) async {
+    try {
+      await _channel.invokeMethod('chmodX', {'path': path});
+    } catch (_) {
+      try {
+        await Process.run('chmod', ['755', path]);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _chmodTree(String path) async {
+    try {
+      await _channel.invokeMethod('chmodTree', {'path': path});
+      return;
+    } catch (_) {}
+    final dir = Directory(path);
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is File) await _chmodX(entity.path);
+    }
+  }
+
+  /// Restore execute bits on guest binaries (safe to call on every launch).
+  Future<void> fixRootfsExecBits() async {
+    const dirs = [
+      'bin',
+      'sbin',
+      'usr/bin',
+      'usr/sbin',
+      'usr/local/bin',
+      'usr/local/sbin',
+      'lib',
+      'lib64',
+      'usr/lib',
+      'usr/lib64',
+      'usr/libexec',
+      'lib/aarch64-linux-gnu',
+      'lib/arm-linux-gnueabihf',
+      'lib/x86_64-linux-gnu',
+      'usr/lib/aarch64-linux-gnu',
+      'usr/lib/arm-linux-gnueabihf',
+      'usr/lib/x86_64-linux-gnu',
+    ];
+    for (final rel in dirs) {
+      final d = Directory('${rootfsDir.path}/$rel');
+      if (await d.exists()) await _chmodTree(d.path);
+    }
+    for (final rel in [
+      'usr/bin/env',
+      'bin/bash',
+      'bin/sh',
+      'usr/bin/bash',
+      'usr/bin/dash',
+    ]) {
+      final f = File('${rootfsDir.path}/$rel');
+      if (await f.exists()) await _chmodX(f.path);
+    }
+  }
+
+  /// Ensures rootfs + loader look launchable (repairs older installs in place).
+  Future<void> ensureLaunchReady() async {
+    if (_root == null || nativeLibraryDir == null) await refresh();
+    if (!hasNativeProot) {
+      throw StateError('Bundled proot runtime missing. Reinstall Nabby.');
+    }
+    if (!await Directory('${rootfsDir.path}/etc').exists()) {
+      throw StateError('Ubuntu rootfs missing. Install from Linux env setup.');
+    }
+    final loader = prootLoader;
+    if (!await loader.exists()) {
+      throw StateError('Bundled proot loader missing (libproot-loader.so).');
+    }
+    // Always re-apply +x — cheap and fixes previous broken extracts.
+    await fixRootfsExecBits();
+    await Directory('${root.path}/tmp').create(recursive: true);
+    await Directory('${root.path}/l2s').create(recursive: true);
   }
 
   /// Removes the embedded Ubuntu environment (keeps SSH data untouched).
@@ -478,6 +560,9 @@ class LinuxEnvService extends ChangeNotifier {
   /// `proot-distro login ubuntu`.
   List<String> loginArgv() {
     final rootfs = rootfsDir.path;
+    // Avoid `/usr/bin/env` as the first guest program when possible; bash is
+    // enough. Guest env is set via `--change-id`/`-0` + exported host vars
+    // that proot passes through carefully — we set them in the bash -lc.
     return [
       prootBin.path,
       '--link2symlink',
@@ -494,25 +579,27 @@ class LinuxEnvService extends ChangeNotifier {
       '/sdcard:/sdcard',
       '-w',
       '/root',
-      '/usr/bin/env',
-      '-i',
-      'HOME=/root',
-      'USER=root',
-      'TERM=xterm-256color',
-      'LANG=C.UTF-8',
-      'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
       '/bin/bash',
-      '-l',
+      '-lc',
+      'export HOME=/root USER=root TERM=xterm-256color LANG=C.UTF-8 '
+          'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; '
+          'cd /root; exec /bin/bash -l',
     ];
   }
 
   /// Host-side env for launching bundled proot (Android W^X safe).
   Map<String, String> prootHostEnv() {
     final lib = nativeLibraryDir ?? '';
+    final loader = '$lib/libproot-loader.so';
+    final loader32 = File('$lib/libproot-loader32.so').existsSync()
+        ? '$lib/libproot-loader32.so'
+        : loader;
     return {
       'PROOT_TMP_DIR': '${root.path}/tmp',
       'PROOT_L2S_DIR': '${root.path}/l2s',
-      'PROOT_LOADER': '$lib/libproot-loader.so',
+      // Termux proot: getenv("PROOT_LOADER") ?: hardcoded termux path
+      'PROOT_LOADER': loader,
+      'PROOT_LOADER_32': loader32,
       'LD_LIBRARY_PATH': lib,
       'HOME': homeDir.path,
       'TMPDIR': '${root.path}/tmp',

@@ -1,0 +1,3 @@
+• Fixed Ubuntu login: restore execute bits so /bin/bash starts under proot
+• Auto-repairs older installs on open; still no root required
+• SSH unchanged

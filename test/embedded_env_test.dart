@@ -17,38 +17,20 @@ void main() {
     expect(linux.color, 0xFFE95420);
   });
 
-  test('login argv mirrors proot-distro login ubuntu', () {
-    final argv = [
-      '/data/app/…/lib/arm64/libproot.so',
-      '--link2symlink',
-      '-0',
-      '-r',
-      '/rootfs/ubuntu',
-      '-b',
-      '/dev',
-      '-b',
-      '/proc',
-      '-b',
-      '/sys',
-      '-b',
-      '/sdcard:/sdcard',
-      '-w',
-      '/root',
-      '/usr/bin/env',
-      '-i',
-      'HOME=/root',
-      'USER=root',
-      'TERM=xterm-256color',
-      'LANG=C.UTF-8',
-      'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-      '/bin/bash',
-      '-l',
-    ];
+  test('login argv uses bundled proot and bash -lc', () {
+    final home = Directory.systemTemp.createTempSync('nabby-argv-');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final env = LinuxEnvService()..debugSetHomeForTest(home);
+    env.nativeLibraryDir = '/data/app/app/lib/arm64';
+    final argv = env.loginArgv();
     expect(argv.first, endsWith('libproot.so'));
     expect(argv, contains('-r'));
     expect(argv, contains('/bin/bash'));
-    expect(argv.last, '-l');
-    expect(argv, contains('HOME=/root'));
+    expect(argv, contains('-lc'));
+    expect(argv.last, contains('exec /bin/bash -l'));
+    final host = env.prootHostEnv();
+    expect(host['PROOT_LOADER'], endsWith('libproot-loader.so'));
+    expect(host['PROOT_LOADER_32'], isNotNull);
   });
 
   test('displayPath rewrites app home as \$HOME', () {
@@ -63,6 +45,21 @@ void main() {
     expect(env.displayPath(linux), '\$HOME/linux/cache/ubuntu.tar.xz');
     expect(env.displayPath(home.path), '\$HOME');
     expect(env.displayPath('/other/path'), '/other/path');
+  });
+
+  test('fixRootfsExecBits marks guest binaries executable', () async {
+    final home = Directory.systemTemp.createTempSync('nabby-exec-');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final env = LinuxEnvService()..debugSetHomeForTest(home);
+    final bin = Directory('${env.rootfsDir.path}/usr/bin')
+      ..createSync(recursive: true);
+    final guest = File('${bin.path}/env')..writeAsStringSync('#!/bin/sh\n');
+    // Strip execute bit if present.
+    Process.runSync('chmod', ['644', guest.path]);
+    expect(guest.statSync().mode & 0x41, 0); // no owner/other exec roughly
+    await env.fixRootfsExecBits();
+    final mode = guest.statSync().mode;
+    expect(mode & 0x40, isNonZero, reason: 'owner execute bit should be set');
   });
 
   test('extractFileToDisk unpacks tar.xz without busybox', () async {

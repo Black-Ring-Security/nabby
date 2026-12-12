@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.4
+
+- Fix proot `'… is not executable'`: re-apply +x on rootfs bins after extract/on launch
+- Launch `/bin/bash` directly; set `PROOT_LOADER` / `PROOT_LOADER_32` explicitly
+- No root required; SSH unchanged
+
 ## 1.1.3
 
 - Ship proot/loader as `jniLibs` (`libproot.so`) so Android 10+ can exec them
