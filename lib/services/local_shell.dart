@@ -98,19 +98,20 @@ class LocalTerminalSession extends InteractiveTerminalSession {
             'Ubuntu is not installed yet. Open Linux env setup first.',
           );
         }
+        await env.ensureLaunchReady();
+        final hostEnv = env.prootHostEnv();
         final argv = env.loginArgv();
         executable = argv.first;
         arguments = argv.skip(1).toList();
         workingDirectory = env.homeDir.path;
         environment = {
-          ...env.prootHostEnv(),
+          ...hostEnv,
           'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
         };
-        await Directory('${env.root.path}/tmp').create(recursive: true);
-        await Directory('${env.root.path}/l2s').create(recursive: true);
         _log('● Linux env · Ubuntu (proot)');
-        _log('  HOME=~  (${env.displayPath(env.homeDir.path)})');
-        _log('  proot: ${env.prootBin.path.split('/').last}');
+        _log('  HOME=~');
+        _log('  proot: ${env.prootBin.uri.pathSegments.last}');
+        _log('  loader: ${File(hostEnv['PROOT_LOADER']!).uri.pathSegments.last}');
         _log('  equivalent to: proot-distro login ubuntu');
       } else {
         executable = Platform.isAndroid
