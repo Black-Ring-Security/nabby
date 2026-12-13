@@ -1,0 +1,4 @@
+• Linux env works without root (proot from native libs + fixed permissions)
+• Ubuntu install resumes downloads and shows requirement checkmarks
+• Local Terminal uses a clear ~ home prompt
+• Stability fixes for embedded Ubuntu login
