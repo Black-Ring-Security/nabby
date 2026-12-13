@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.5
+
+- Play internal release for tester group with full release notes (en-US + ar)
+- Includes Linux env no-root fixes from 1.1.3–1.1.4
+
 ## 1.1.4
 
 - Fix proot `'… is not executable'`: re-apply +x on rootfs bins after extract/on launch
