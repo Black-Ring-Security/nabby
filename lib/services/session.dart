@@ -118,6 +118,10 @@ class TerminalSession extends InteractiveTerminalSession {
             .transform(const Utf8Decoder(allowMalformed: true))
             .listen(terminal.write),
       );
+      if (_closed) {
+        await _teardown();
+        return;
+      }
       state = SessionState.connected;
       store.touchProfile(profile);
       notifyListeners();
@@ -134,6 +138,7 @@ class TerminalSession extends InteractiveTerminalSession {
         }
       }
     } catch (e) {
+      if (_closed) return;
       error = _describe(e);
       state = SessionState.failed;
       terminal.write('\r\n\x1b[31m✖ ${error!}\x1b[0m\r\n');
@@ -155,7 +160,7 @@ class TerminalSession extends InteractiveTerminalSession {
   }
 
   void _onClosed(Object? e) {
-    if (state != SessionState.connected) return;
+    if (_closed || state != SessionState.connected) return;
     state = SessionState.disconnected;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
@@ -427,9 +432,19 @@ class SessionManager extends ChangeNotifier {
   Future<void> closeSession(SessionTab s) async {
     final i = sessions.indexOf(s);
     if (i < 0) return;
+    final wasActive = i == activeIndex;
+    final current = active;
     sessions.removeAt(i);
-    if (activeIndex >= sessions.length) activeIndex = sessions.length - 1;
-    if (activeIndex < 0) activeIndex = 0;
+    if (sessions.isEmpty) {
+      activeIndex = 0;
+    } else if (wasActive) {
+      // Closing the active tab: select the tab that took its place (or the
+      // previous one when it was the last).
+      activeIndex = i.clamp(0, sessions.length - 1);
+    } else {
+      // Closing another tab must not silently switch the active one.
+      activeIndex = sessions.indexOf(current!);
+    }
     s.removeListener(notifyListeners);
     notifyListeners();
     s.dispose();

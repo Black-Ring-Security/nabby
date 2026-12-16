@@ -271,7 +271,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     onPointerUp: _onPointerUp,
                     onPointerCancel: _onPointerUp,
                     child: IndexedStack(
-                      index: mgr.activeIndex.clamp(0, mgr.sessions.length - 1),
+                      // Index by tab identity, never by a raw counter, so the
+                      // visible child always matches the selected tab.
+                      index: mgr.sessions.indexOf(active),
                       children: [
                         for (final t in mgr.sessions)
                           if (t is InteractiveTerminalSession)
@@ -292,7 +294,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
                               profile: t.profile,
                               embedded: true,
                               session: t,
-                            ),
+                            )
+                          else
+                            // Keeps one child per session if a new tab kind is
+                            // ever added, so indices cannot drift.
+                            SizedBox.shrink(key: ObjectKey(t)),
                       ],
                     ),
                   ),

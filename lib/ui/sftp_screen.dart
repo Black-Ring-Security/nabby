@@ -105,7 +105,11 @@ class _SftpScreenState extends State<SftpScreen> {
   @override
   void initState() {
     super.initState();
-    _connect();
+    // Connect after the first frame: _connect calls setState and updates the
+    // tab state, which must not run while the tree is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _connect();
+    });
   }
 
   @override
