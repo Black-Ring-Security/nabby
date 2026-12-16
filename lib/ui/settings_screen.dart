@@ -50,8 +50,11 @@ class SettingsScreen extends StatelessWidget {
         await store.saveProfile(p);
         added++;
       }
-      toast('Imported $added SSH profile${added == 1 ? '' : 's'} from Tabby. '
-          'Passwords and keys must be added again.');
+      toast([
+        'Imported $added SSH profile${added == 1 ? '' : 's'} from Tabby.',
+        'Passwords and keys must be added again.',
+        ...TabbyImport.lastWarnings,
+      ].join(' '));
     } catch (e) {
       toast('Import failed: $e');
     }
@@ -67,34 +70,100 @@ class SettingsScreen extends StatelessWidget {
       'knownHosts': store.knownHosts,
       'settings': settings.toJson(),
     };
-    final bytes = Uint8List.fromList(
-        utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
-    final uri = await FilePicker.saveFile(
-      fileName: 'nabby-backup.json',
-      bytes: bytes,
-      mimeType: 'application/json',
-    );
-    if (uri != null) toast('Backup saved (without passwords and keys)');
+    try {
+      final bytes = Uint8List.fromList(
+          utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
+      final uri = await FilePicker.saveFile(
+        fileName: 'nabby-backup.json',
+        bytes: bytes,
+        mimeType: 'application/json',
+      );
+      if (uri != null) toast('Backup saved (without passwords and keys)');
+    } catch (e) {
+      toast('Export failed: $e');
+    }
   }
 
   Future<void> _restore(BuildContext context) async {
     final store = context.read<Store>();
+    final settings = context.read<AppSettings>();
     final f = await FilePicker.pickFile();
     if (f == null) return;
     try {
       final j = jsonDecode(utf8.decode(await f.readAsBytes())) as Map<String, dynamic>;
       if (j['app'] != 'nabby') throw const FormatException('Not a Nabby backup');
-      var added = 0;
+      final version = j['version'];
+      if (version is int && version > 1) {
+        throw FormatException('Backup version $version is newer than this app supports');
+      }
+
+      // Parse and validate everything before touching stored data.
+      final incoming = <SshProfile>[];
       for (final raw in (j['profiles'] as List? ?? [])) {
-        final p = SshProfile.fromJson(Map<String, dynamic>.from(raw));
-        if (store.profileById(p.id) != null) continue;
+        if (raw is! Map) continue;
+        try {
+          incoming.add(SshProfile.fromJson(Map<String, dynamic>.from(raw)));
+        } catch (_) {
+          // Skip malformed entries instead of aborting the whole restore.
+        }
+      }
+      final backupHosts = <String, String>{};
+      (j['knownHosts'] as Map?)?.forEach((k, v) {
+        if (k is String && v is String) backupHosts[k] = v;
+      });
+
+      var added = 0, updated = 0, skipped = 0, keyless = 0;
+      for (final p in incoming) {
+        if (p.keyId != null && store.keyById(p.keyId) == null) {
+          p.keyId = null;
+          keyless++;
+        }
+        final existing = store.profileById(p.id);
+        if (existing != null) {
+          await store.saveProfile(p);
+          updated++;
+          continue;
+        }
+        final sameConnection = store.profiles
+            .where((e) => e.host == p.host && e.port == p.port && e.user == p.user)
+            .firstOrNull;
+        if (sameConnection != null) {
+          skipped++;
+          continue;
+        }
         await store.saveProfile(p);
         added++;
       }
-      (j['knownHosts'] as Map?)?.forEach((k, v) {
-        if (!store.knownHosts.containsKey(k)) store.setKnownHost('$k', '$v');
-      });
-      toast('Restored $added host${added == 1 ? '' : 's'}');
+
+      var replacedHosts = 0;
+      final conflicts = backupHosts.entries.where((e) =>
+          store.knownHosts.containsKey(e.key) && store.knownHosts[e.key] != e.value).toList();
+      var replaceHosts = false;
+      if (conflicts.isNotEmpty) {
+        replaceHosts = await confirm('Host key conflicts',
+            '${conflicts.length} host key(s) in the backup differ from the saved ones. Replace them?',
+            ok: 'Replace');
+      }
+      for (final e in backupHosts.entries) {
+        final exists = store.knownHosts.containsKey(e.key);
+        if (exists && !replaceHosts) continue;
+        await store.setKnownHost(e.key, e.value);
+        if (exists) replacedHosts++;
+      }
+
+      final backupSettings = j['settings'];
+      if (backupSettings is Map) {
+        await settings.applyBackup(Map<String, dynamic>.from(backupSettings));
+      }
+
+      final parts = [
+        if (added > 0) '$added added',
+        if (updated > 0) '$updated updated',
+        if (skipped > 0) '$skipped skipped (duplicate)',
+        if (keyless > 0) '$keyless need a key',
+        if (replacedHosts > 0) '$replacedHosts host keys replaced',
+      ];
+      toast('Restore done: ${parts.isEmpty ? 'nothing new' : parts.join(', ')}');
     } catch (e) {
       toast('Restore failed: $e');
     }

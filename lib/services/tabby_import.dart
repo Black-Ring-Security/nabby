@@ -6,41 +6,73 @@ import '../models/profile.dart';
 /// Passwords stay in the desktop keychain and private keys are file paths there,
 /// so only connection details, groups, jump hosts and port forwards come across.
 class TabbyImport {
+  /// Human-readable notes from the last [parse] call (unresolved jump hosts,
+  /// key logins imported as Auto, ...).
+  static final List<String> lastWarnings = [];
+
   static List<SshProfile> parse(String yamlText) {
+    lastWarnings.clear();
     final doc = loadYaml(yamlText);
     if (doc is! YamlMap) throw const FormatException('Not a Tabby config file');
-    final groupNames = <String, String>{};
+    final groupNodes = <String, ({String name, String? parent})>{};
     final groups = doc['groups'];
     if (groups is YamlList) {
       for (final g in groups) {
         if (g is YamlMap && g['id'] != null) {
-          groupNames['${g['id']}'] = '${g['name'] ?? ''}';
+          groupNodes['${g['id']}'] = (
+            name: '${g['name'] ?? ''}',
+            parent: g['parentGroupId']?.toString(),
+          );
         }
       }
     }
+
+    /// Resolves nested groups to `Parent/Child` paths.
+    String groupPath(String id) {
+      final parts = <String>[];
+      final seen = <String>{};
+      String? current = id;
+      while (current != null && current.isNotEmpty && seen.add(current)) {
+        final node = groupNodes[current];
+        if (node == null) {
+          // Unknown id: keep the raw value (it may be a plain group name).
+          if (parts.isEmpty) parts.insert(0, current);
+          break;
+        }
+        if (node.name.isNotEmpty) parts.insert(0, node.name);
+        current = node.parent;
+      }
+      return parts.join('/');
+    }
+
     final list = doc['profiles'];
     if (list is! YamlList) return [];
 
     final result = <SshProfile>[];
     final tabbyIds = <String, SshProfile>{};
     final jumpRefs = <SshProfile, String>{};
+    var keyLogins = 0;
     for (final item in list) {
       if (item is! YamlMap || item['type'] != 'ssh') continue;
       final o = item['options'];
       if (o is! YamlMap || o['host'] == null) continue;
       final groupRaw = '${item['group'] ?? ''}';
+      final auth = switch (o['auth']) {
+        'password' => AuthType.password,
+        'keyboardInteractive' => AuthType.keyboardInteractive,
+        // Keys are not imported, so key auth would leave the profile unable to
+        // authenticate; Auto still uses a key once the user adds one.
+        'publicKey' => AuthType.auto,
+        _ => AuthType.auto,
+      };
+      if (o['auth'] == 'publicKey') keyLogins++;
       final p = SshProfile(
         name: '${item['name'] ?? ''}',
-        group: groupNames[groupRaw] ?? groupRaw,
+        group: groupRaw.isEmpty ? '' : groupPath(groupRaw),
         host: '${o['host']}',
         port: (o['port'] as int?) ?? 22,
         user: '${o['user'] ?? 'root'}',
-        auth: switch (o['auth']) {
-          'password' => AuthType.password,
-          'publicKey' => AuthType.publicKey,
-          'keyboardInteractive' => AuthType.keyboardInteractive,
-          _ => AuthType.auto,
-        },
+        auth: auth,
         keepaliveInterval: ((o['keepaliveInterval'] as int?) ?? 30000) ~/ 1000,
         readyTimeout: ((o['readyTimeout'] as int?) ?? 20000) ~/ 1000,
       );
@@ -74,7 +106,23 @@ class TabbyImport {
       if (o['jumpHost'] != null) jumpRefs[p] = '${o['jumpHost']}';
       result.add(p);
     }
-    jumpRefs.forEach((p, ref) => p.jumpHostId = tabbyIds[ref]?.id);
+    var unresolvedJump = 0;
+    jumpRefs.forEach((p, ref) {
+      final target = tabbyIds[ref];
+      if (target != null) {
+        p.jumpHostId = target.id;
+      } else {
+        unresolvedJump++;
+      }
+    });
+    if (unresolvedJump > 0) {
+      lastWarnings.add(
+          '$unresolvedJump jump host(s) were not found; those hosts connect directly.');
+    }
+    if (keyLogins > 0) {
+      lastWarnings.add(
+          '$keyLogins key login(s) imported as Auto: add a key or password to use them.');
+    }
     return result;
   }
 }

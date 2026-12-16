@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +31,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
   double? _pinchStartDistance;
   double _pinchStartFont = 13;
 
+  /// Live font size while pinching; persisted once when the gesture ends.
+  double? _pinchFont;
+  bool _pinching = false;
+  InteractiveTerminalSession? _focusedTerminal;
+  bool _popScheduled = false;
+
   @override
   void initState() {
     super.initState();
@@ -44,8 +52,59 @@ class _TerminalScreenState extends State<TerminalScreen> {
     super.dispose();
   }
 
-  FocusNode _focusFor(InteractiveTerminalSession s) =>
-      _focus.putIfAbsent(s, FocusNode.new);
+  FocusNode _focusFor(InteractiveTerminalSession s) {
+    return _focus.putIfAbsent(s, () {
+      final node = FocusNode();
+      node.addListener(() {
+        if (node.hasFocus || !mounted) return;
+        // Losing focus (tab switch, keyboard hidden) drops latched modifiers.
+        // Deferred: focus can change during build, and clearLatches notifies.
+        scheduleMicrotask(() {
+          if (!mounted) return;
+          if (context.read<SessionManager>().sessions.contains(s)) {
+            s.clearLatches();
+          }
+        });
+      });
+      return node;
+    });
+  }
+
+  /// Moves focus and the text-input client to the active terminal when the
+  /// active tab changes, so typing never goes to a hidden terminal.
+  void _syncActiveTerminal(InteractiveTerminalSession? terminal) {
+    if (terminal == _focusedTerminal) return;
+    final previous = _focusedTerminal;
+    _focusedTerminal = terminal;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (previous != null) {
+        _focus[previous]?.unfocus();
+        if (context.read<SessionManager>().sessions.contains(previous)) {
+          previous.clearLatches();
+        }
+      }
+      if (terminal == null) {
+        SystemChannels.textInput.invokeMethod('TextInput.hide');
+        return;
+      }
+      if (_selectMode.contains(terminal) || _pinching) return;
+      _focusFor(terminal).requestFocus();
+    });
+  }
+
+  /// Single guarded pop path for closing the last tab: popping directly from
+  /// [_closeTab] and again from the post-frame callback would pop Home too.
+  void _schedulePop() {
+    if (_popScheduled) return;
+    _popScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _popScheduled = false;
+      if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      Navigator.maybePop(context);
+    });
+  }
 
   Future<void> _paste(InteractiveTerminalSession s) async {
     final warn = context.read<AppSettings>().warnOnMultilinePaste;
@@ -62,6 +121,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
         return;
       }
     }
+    // Latched CTRL/ALT must not transform pasted text.
+    s.clearLatches();
     s.terminal.paste(text);
   }
 
@@ -99,6 +160,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (enable) {
       FocusManager.instance.primaryFocus?.unfocus();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
+    } else {
+      // Leaving selection mode must restore typing, not just the selection UI.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (context.read<SessionManager>().active != s) return;
+        _focusFor(s).requestFocus();
+        SystemChannels.textInput.invokeMethod('TextInput.show');
+      });
     }
   }
 
@@ -116,10 +185,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
     if (s is InteractiveTerminalSession) {
       _selectMode.remove(s);
+      if (_focusedTerminal == s) _focusedTerminal = null;
       _focus.remove(s)?.dispose();
     }
     await mgr.closeSession(s);
-    if (mgr.sessions.isEmpty && mounted) Navigator.pop(context);
+    // The build method schedules a single guarded pop when no tabs are left.
   }
 
   Future<void> _newTab() async {
@@ -206,6 +276,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
       final pts = _pointers.values.toList();
       _pinchStartDistance = (pts[0] - pts[1]).distance;
       _pinchStartFont = context.read<AppSettings>().fontSize;
+      _pinchFont = _pinchStartFont;
+      // A second finger means a pinch, not typing: drop the soft keyboard for
+      // the duration of the gesture.
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
+      setState(() => _pinching = true);
     }
   }
 
@@ -218,14 +293,25 @@ class _TerminalScreenState extends State<TerminalScreen> {
       final pts = _pointers.values.toList();
       final scale = (pts[0] - pts[1]).distance / _pinchStartDistance!;
       final size = (_pinchStartFont * scale).clamp(6.0, 32.0).roundToDouble();
-      final settings = context.read<AppSettings>();
-      if (size != settings.fontSize) settings.update((s) => s.fontSize = size);
+      // Preview only: writing settings on every step would persist the whole
+      // settings JSON dozens of times per gesture.
+      if (size != _pinchFont) setState(() => _pinchFont = size);
     }
   }
 
   void _onPointerUp(PointerEvent e) {
     _pointers.remove(e.pointer);
-    if (_pointers.length < 2) _pinchStartDistance = null;
+    if (_pointers.length >= 2) return;
+    _pinchStartDistance = null;
+    if (!_pinching) return;
+    final font = _pinchFont;
+    setState(() {
+      _pinching = false;
+      _pinchFont = null;
+    });
+    if (font != null && font != context.read<AppSettings>().fontSize) {
+      context.read<AppSettings>().update((s) => s.fontSize = font);
+    }
   }
 
   @override
@@ -235,9 +321,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final active = mgr.active;
     if (active == null) {
       // All tabs were closed (e.g. "Disconnect all" from the notification).
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.maybePop(context);
-      });
+      _schedulePop();
       return const Scaffold(body: Center(child: Text('No open sessions')));
     }
     final scheme = ColorSchemes.byName(
@@ -247,6 +331,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
     final InteractiveTerminalSession? terminal =
         active is InteractiveTerminalSession ? active : null;
+    final showExtraKeys = terminal != null &&
+        settings.showExtraKeys &&
+        !_selectMode.contains(terminal);
+    _syncActiveTerminal(terminal);
 
     return Scaffold(
       backgroundColor: scheme.background,
@@ -263,53 +351,49 @@ class _TerminalScreenState extends State<TerminalScreen> {
             if (active.state == SessionState.connecting)
               const LinearProgressIndicator(minHeight: 2),
             Expanded(
-              child: Stack(
-                children: [
-                  Listener(
-                    onPointerDown: _onPointerDown,
-                    onPointerMove: _onPointerMove,
-                    onPointerUp: _onPointerUp,
-                    onPointerCancel: _onPointerUp,
-                    child: IndexedStack(
-                      // Index by tab identity, never by a raw counter, so the
-                      // visible child always matches the selected tab.
-                      index: mgr.sessions.indexOf(active),
-                      children: [
-                        for (final t in mgr.sessions)
-                          if (t is InteractiveTerminalSession)
-                            _SessionView(
-                              key: ObjectKey(t),
-                              session: t,
-                              focusNode: _focusFor(t),
-                              theme: ColorSchemes.byName(
-                                t.profile.colorScheme ?? settings.colorScheme,
-                              ).toTerminalTheme(),
-                              settings: settings,
-                              isActive: t == active,
-                              selectMode: _selectMode.contains(t),
-                            )
-                          else if (t is SftpSession)
-                            SftpScreen(
-                              key: ObjectKey(t),
-                              profile: t.profile,
-                              embedded: true,
-                              session: t,
-                            )
-                          else
+              child: Listener(
+                onPointerDown: _onPointerDown,
+                onPointerMove: _onPointerMove,
+                onPointerUp: _onPointerUp,
+                onPointerCancel: _onPointerUp,
+                child: IndexedStack(
+                  // Index by tab identity, never by a raw counter, so the
+                  // visible child always matches the selected tab.
+                  index: mgr.sessions.indexOf(active),
+                  children: [
+                    for (final t in mgr.sessions)
+                      // Hidden tabs must not keep focus or a text-input client.
+                      ExcludeFocus(
+                        key: ObjectKey(t),
+                        excluding: t != active,
+                        child: t is InteractiveTerminalSession
+                            ? _SessionView(
+                                session: t,
+                                focusNode: _focusFor(t),
+                                theme: ColorSchemes.byName(
+                                  t.profile.colorScheme ??
+                                      settings.colorScheme,
+                                ).toTerminalTheme(),
+                                settings: settings,
+                                isActive: t == active,
+                                selectMode: _selectMode.contains(t),
+                                pinching: _pinching,
+                                fontSize: t == active
+                                    ? (_pinchFont ?? settings.fontSize)
+                                    : settings.fontSize,
+                              )
+                            : t is SftpSession
+                            ? SftpScreen(
+                                profile: t.profile,
+                                embedded: true,
+                                session: t,
+                              )
                             // Keeps one child per session if a new tab kind is
                             // ever added, so indices cannot drift.
-                            SizedBox.shrink(key: ObjectKey(t)),
-                      ],
-                    ),
-                  ),
-                  if (terminal != null)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: _selectionBar(terminal),
-                    ),
-                ],
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
               ),
             ),
             if (terminal != null && terminal.activeForwards.isNotEmpty)
@@ -323,9 +407,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   style: TextStyle(fontSize: 10, color: theme.brightBlack),
                 ),
               ),
-            if (terminal != null &&
-                settings.showExtraKeys &&
-                !_selectMode.contains(terminal))
+            if (terminal != null)
+              _selectionBar(terminal, bottomSafeArea: !showExtraKeys),
+            if (showExtraKeys)
               ListenableBuilder(
                 listenable: terminal,
                 builder: (_, _) => ExtraKeysBar(
@@ -340,7 +424,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
     );
   }
 
-  Widget _selectionBar(InteractiveTerminalSession s) {
+  Widget _selectionBar(
+    InteractiveTerminalSession s, {
+    required bool bottomSafeArea,
+  }) {
     return ListenableBuilder(
       listenable: s.controller,
       builder: (_, _) {
@@ -351,6 +438,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           color: Theme.of(context).colorScheme.surface,
           child: SafeArea(
             top: false,
+            // The extra keys bar already handles the bottom inset when shown.
+            bottom: bottomSafeArea,
             child: Row(
               children: [
                 if (selecting)
@@ -525,13 +614,14 @@ class _MenuRow extends StatelessWidget {
 
 class _SessionView extends StatelessWidget {
   const _SessionView({
-    super.key,
     required this.session,
     required this.focusNode,
     required this.theme,
     required this.settings,
     required this.isActive,
     required this.selectMode,
+    required this.pinching,
+    required this.fontSize,
   });
 
   final InteractiveTerminalSession session;
@@ -540,33 +630,43 @@ class _SessionView extends StatelessWidget {
   final AppSettings settings;
   final bool isActive;
   final bool selectMode;
+  final bool pinching;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
-    return TerminalView(
-      session.terminal,
-      controller: session.controller,
-      focusNode: focusNode,
-      autofocus: isActive && !selectMode,
-      theme: theme,
-      padding: const EdgeInsets.all(4),
-      cursorType: settings.cursorType,
-      keyboardType: TextInputType.visiblePassword,
-      keyboardAppearance: theme.background.computeLuminance() < 0.4
-          ? Brightness.dark
-          : Brightness.light,
-      deleteDetection: true,
-      // In selection mode no text-input connection exists, so the soft
-      // keyboard stays hidden while long-press/drag selects text.
-      hardwareKeyboardOnly: selectMode,
-      textStyle: TerminalStyle(
-        fontSize: settings.fontSize,
-        fontFamily: settings.fontFamily,
-        fontFamilyFallback: const [
-          'monospace',
-          'Noto Sans Mono',
-          'Noto Color Emoji',
-        ],
+    return MediaQuery.removePadding(
+      context: context,
+      // The extra keys bar consumes the bottom inset; the terminal must not
+      // pad for it a second time.
+      removeBottom: true,
+      child: TerminalView(
+        session.terminal,
+        controller: session.controller,
+        focusNode: focusNode,
+        autofocus: isActive && !selectMode && !pinching,
+        theme: theme,
+        padding: const EdgeInsets.all(4),
+        cursorType: settings.cursorType,
+        keyboardType: TextInputType.visiblePassword,
+        keyboardAppearance: theme.background.computeLuminance() < 0.4
+            ? Brightness.dark
+            : Brightness.light,
+        deleteDetection: true,
+        // Hidden tabs must not resize their PTY; in selection mode or during a
+        // pinch no text-input connection exists, so the soft keyboard stays
+        // hidden.
+        autoResize: isActive,
+        hardwareKeyboardOnly: selectMode || pinching,
+        textStyle: TerminalStyle(
+          fontSize: fontSize,
+          fontFamily: settings.fontFamily,
+          fontFamilyFallback: const [
+            'monospace',
+            'Noto Sans Mono',
+            'Noto Color Emoji',
+          ],
+        ),
       ),
     );
   }

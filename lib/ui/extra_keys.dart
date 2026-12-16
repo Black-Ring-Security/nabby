@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
@@ -36,6 +38,8 @@ class ExtraKeysBar extends StatelessWidget {
           HapticFeedback.selectionClick();
           onTap?.call();
         },
+        // Repeats fire the action without a haptic tick on every step.
+        onRepeat: repeat ? onTap : null,
       );
     }
 
@@ -101,6 +105,7 @@ class _Key extends StatefulWidget {
   const _Key({
     required this.label,
     required this.onTap,
+    this.onRepeat,
     this.icon,
     this.active = false,
     this.repeat = false,
@@ -109,6 +114,7 @@ class _Key extends StatefulWidget {
   final String label;
   final IconData? icon;
   final VoidCallback onTap;
+  final VoidCallback? onRepeat;
   final bool active;
   final bool repeat;
 
@@ -119,15 +125,41 @@ class _Key extends StatefulWidget {
 class _KeyState extends State<_Key> {
   bool _down = false;
   bool _repeating = false;
+  Timer? _repeatTimer;
 
-  Future<void> _startRepeat() async {
-    if (!widget.repeat) return;
+  void _startRepeat() {
+    if (!widget.repeat || _repeating) return;
     _repeating = true;
-    await Future.delayed(const Duration(milliseconds: 50));
-    while (_repeating && mounted) {
-      widget.onTap();
-      await Future.delayed(const Duration(milliseconds: 60));
+    HapticFeedback.selectionClick();
+    _repeatTimer = Timer(const Duration(milliseconds: 50), _tick);
+  }
+
+  void _tick() {
+    if (!_repeating || !mounted) {
+      _stopRepeat();
+      return;
     }
+    widget.onRepeat?.call();
+    if (!_repeating || !mounted) return;
+    _repeatTimer = Timer(const Duration(milliseconds: 60), _tick);
+  }
+
+  void _stopRepeat() {
+    _repeating = false;
+    _repeatTimer?.cancel();
+    _repeatTimer = null;
+  }
+
+  @override
+  void deactivate() {
+    _stopRepeat();
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _stopRepeat();
+    super.dispose();
   }
 
   @override
@@ -138,11 +170,18 @@ class _KeyState extends State<_Key> {
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _down = true),
       onTapUp: (_) => setState(() => _down = false),
-      onTapCancel: () => setState(() => _down = false),
+      onTapCancel: () {
+        _stopRepeat();
+        setState(() => _down = false);
+      },
       onTap: widget.onTap,
       onLongPressStart: (_) => _startRepeat(),
+      onLongPressCancel: () {
+        _stopRepeat();
+        setState(() => _down = false);
+      },
       onLongPressEnd: (_) {
-        _repeating = false;
+        _stopRepeat();
         setState(() => _down = false);
       },
       child: Container(

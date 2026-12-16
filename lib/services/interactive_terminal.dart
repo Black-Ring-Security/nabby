@@ -60,7 +60,13 @@ abstract class InteractiveTerminalSession extends SessionTab {
 
   String applyLatches(String data) {
     if (!ctrlLatched && !altLatched) return data;
-    if (data.isEmpty || data.startsWith('\x1b')) return data;
+    if (data.isEmpty) return data;
+    if (data.startsWith('\x1b')) {
+      // An escape sequence (arrow key, ESC itself) is not a character to
+      // modify: drop the latches instead of carrying them to the next key.
+      clearLatches();
+      return data;
+    }
     var out = data;
     if (ctrlLatched && data.length == 1) {
       final c = data.toLowerCase().codeUnitAt(0);

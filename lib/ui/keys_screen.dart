@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +11,19 @@ import '../models/profile.dart';
 import '../services/keys.dart';
 import '../services/store.dart';
 import 'dialogs.dart';
+
+/// Runs in a background isolate; Ed25519 generation plus bcrypt-style KDF for
+/// an encrypted PEM is too slow for the UI thread.
+GeneratedKey _generateKey(Map<String, String?> args) => KeyTools.generateEd25519(
+      args['comment'] ?? '',
+      passphrase: args['passphrase'],
+    );
+
+/// Identifies a key by algorithm + blob, ignoring the trailing comment.
+String _keyFingerprint(String publicLine) {
+  final parts = publicLine.trim().split(RegExp(r'\s+'));
+  return parts.length >= 2 ? '${parts[0]} ${parts[1]}' : publicLine.trim();
+}
 
 class KeysScreen extends StatelessWidget {
   const KeysScreen({super.key});
@@ -47,15 +61,25 @@ class KeysScreen extends StatelessWidget {
         final pass = await promptSecret(
           title: 'Passphrase (optional)',
           label: 'Passphrase',
-          message: 'Leave empty for no passphrase.',
+          message: 'Leave empty for no passphrase. '
+              'It is not stored - you will be asked for it when connecting.',
           offerRemember: false,
         );
         if (pass == null) return;
-        final g = KeyTools.generateEd25519('${name.trim()}@nabby',
-            passphrase: pass.value.isEmpty ? null : pass.value);
-        final k = StoredKey(name: name.trim(), publicKey: g.publicLine, type: 'ssh-ed25519');
-        await store.saveKey(k, pem: g.pem, passphrase: pass.value);
-        toast('Key generated. Copy the public key to ~/.ssh/authorized_keys on your server.');
+        try {
+          final g = await compute(_generateKey, {
+            'comment': '${name.trim()}@nabby',
+            'passphrase': pass.value.isEmpty ? null : pass.value,
+          });
+          final k = StoredKey(
+              name: name.trim(), publicKey: g.publicLine, type: 'ssh-ed25519');
+          // The passphrase is not offered for remembering here, so don't keep
+          // it in secure storage.
+          await store.saveKey(k, pem: g.pem);
+          toast('Key generated. Copy the public key to ~/.ssh/authorized_keys on your server.');
+        } catch (e) {
+          toast('Could not generate key: $e');
+        }
       case 'file':
         final f = await FilePicker.pickFile();
         if (f == null) return;
@@ -93,6 +117,14 @@ class KeysScreen extends StatelessWidget {
     );
   }
 
+  String? _existingKeyName(Store store, String publicLine) {
+    final fp = _keyFingerprint(publicLine);
+    if (fp.isEmpty) return null;
+    final match =
+        store.keys.where((k) => _keyFingerprint(k.publicKey) == fp).firstOrNull;
+    return match?.name;
+  }
+
   Future<void> _import(BuildContext context, String pem, String defaultName) async {
     final store = context.read<Store>();
     String? passphrase;
@@ -106,6 +138,11 @@ class KeysScreen extends StatelessWidget {
       passphrase = r.value;
       try {
         final pub = KeyTools.validate(pem, passphrase: passphrase);
+        final existing = _existingKeyName(store, pub);
+        if (existing != null) {
+          toast('Key already imported as "$existing"');
+          return;
+        }
         final k = StoredKey(name: defaultName, publicKey: pub, type: pub.split(' ').first);
         await store.saveKey(k, pem: pem.trim(), passphrase: r.remember ? passphrase : null);
         toast('Key "$defaultName" imported');
@@ -116,6 +153,11 @@ class KeysScreen extends StatelessWidget {
     }
     try {
       final pub = KeyTools.validate(pem);
+      final existing = _existingKeyName(store, pub);
+      if (existing != null) {
+        toast('Key already imported as "$existing"');
+        return;
+      }
       final k = StoredKey(name: defaultName, publicKey: pub, type: pub.split(' ').first);
       await store.saveKey(k, pem: pem.trim());
       toast('Key "$defaultName" imported');

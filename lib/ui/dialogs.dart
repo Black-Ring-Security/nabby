@@ -31,7 +31,7 @@ Future<PromptResult?> promptSecret({
   final controller = TextEditingController(text: initial);
   var remember = false;
   var hidden = obscure;
-  return showDialog<PromptResult>(
+  final result = await showDialog<PromptResult>(
     context: ctx,
     barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
@@ -83,6 +83,8 @@ Future<PromptResult?> promptSecret({
       ),
     ),
   );
+  controller.dispose();
+  return result;
 }
 
 enum HostKeyDecision { reject, acceptOnce, acceptAndSave }
@@ -134,17 +136,37 @@ Future<HostKeyDecision> confirmHostKey({
           ],
         ),
       ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(ctx, HostKeyDecision.reject),
-            child: const Text('Reject')),
-        TextButton(
-            onPressed: () => Navigator.pop(ctx, HostKeyDecision.acceptOnce),
-            child: const Text('Accept once')),
-        FilledButton(
-            onPressed: () => Navigator.pop(ctx, HostKeyDecision.acceptAndSave),
-            child: const Text('Accept & save')),
-      ],
+      actions: changed
+          // A changed key is a man-in-the-middle risk: make Reject the
+          // emphasized default and demote the accept actions.
+          ? [
+              TextButton(
+                  onPressed: () =>
+                      Navigator.pop(ctx, HostKeyDecision.acceptOnce),
+                  child: const Text('Accept once')),
+              TextButton(
+                  onPressed: () =>
+                      Navigator.pop(ctx, HostKeyDecision.acceptAndSave),
+                  child: const Text('Accept & save')),
+              FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: Colors.redAccent),
+                  onPressed: () => Navigator.pop(ctx, HostKeyDecision.reject),
+                  child: const Text('Reject')),
+            ]
+          : [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, HostKeyDecision.reject),
+                  child: const Text('Reject')),
+              TextButton(
+                  onPressed: () =>
+                      Navigator.pop(ctx, HostKeyDecision.acceptOnce),
+                  child: const Text('Accept once')),
+              FilledButton(
+                  onPressed: () =>
+                      Navigator.pop(ctx, HostKeyDecision.acceptAndSave),
+                  child: const Text('Accept & save')),
+            ],
     ),
   );
   return result ?? HostKeyDecision.reject;
@@ -154,7 +176,7 @@ Future<List<String>?> keyboardInteractive(SSHUserInfoRequest request) async {
   final ctx = _ctx;
   if (ctx == null) return null;
   final controllers = [for (final _ in request.prompts) TextEditingController()];
-  return showDialog<List<String>>(
+  final result = await showDialog<List<String>>(
     context: ctx,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
@@ -190,6 +212,100 @@ Future<List<String>?> keyboardInteractive(SSHUserInfoRequest request) async {
       ],
     ),
   );
+  for (final c in controllers) {
+    c.dispose();
+  }
+  return result;
+}
+
+/// Asks for the current and a new password after the server requested a
+/// password change. Returns null when the user cancels.
+Future<SSHChangePasswordResponse?> promptPasswordChange(String prompt) async {
+  final ctx = _ctx;
+  if (ctx == null) return null;
+  final oldController = TextEditingController();
+  final newController = TextEditingController();
+  final confirmController = TextEditingController();
+  String? errorText;
+  try {
+    return await showDialog<SSHChangePasswordResponse>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          void submit() {
+            if (newController.text.isEmpty) {
+              setState(() => errorText = 'Password must not be empty');
+              return;
+            }
+            if (newController.text != confirmController.text) {
+              setState(() => errorText = 'Passwords do not match');
+              return;
+            }
+            Navigator.pop(
+              ctx,
+              SSHChangePasswordResponse(oldController.text, newController.text),
+            );
+          }
+
+          return AlertDialog(
+            title: const Text('Change password'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (prompt.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(prompt),
+                    ),
+                  TextField(
+                    controller: oldController,
+                    autofocus: true,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration:
+                        const InputDecoration(labelText: 'Current password'),
+                  ),
+                  TextField(
+                    controller: newController,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: const InputDecoration(labelText: 'New password'),
+                  ),
+                  TextField(
+                    controller: confirmController,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: 'Confirm new password',
+                      errorText: errorText,
+                    ),
+                    onSubmitted: (_) => submit(),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(onPressed: submit, child: const Text('Change')),
+            ],
+          );
+        },
+      ),
+    );
+  } finally {
+    for (final c in [oldController, newController, confirmController]) {
+      c.dispose();
+    }
+  }
 }
 
 Future<bool> confirm(String title, String message,
@@ -222,7 +338,7 @@ Future<String?> promptText(String title,
   if (ctx == null) return null;
   final c = TextEditingController(text: initial);
   c.selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
-  return showDialog<String>(
+  final result = await showDialog<String>(
     context: ctx,
     builder: (ctx) => AlertDialog(
       title: Text(title),
@@ -239,4 +355,6 @@ Future<String?> promptText(String title,
       ],
     ),
   );
+  c.dispose();
+  return result;
 }

@@ -22,4 +22,27 @@ class DownloadsSaver {
       rethrow;
     }
   }
+
+  /// Copies [path] into the document identified by [uri] (a content:// or
+  /// file:// location picked by the user) and returns a human readable
+  /// location. Returns null when the platform cannot do it, so the caller can
+  /// fall back to reading the file into memory.
+  static Future<String?> saveToUri(
+    String path,
+    String uri,
+    String name,
+  ) async {
+    try {
+      return await _channel.invokeMethod<String>('saveToUri', {
+        'path': path,
+        'uri': uri,
+        'name': name,
+      });
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (e) {
+      if (e.code == 'unsupported' || e.code == 'permission') return null;
+      rethrow;
+    }
+  }
 }

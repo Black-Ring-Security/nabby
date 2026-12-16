@@ -33,53 +33,144 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _search = TextEditingController();
   final Set<String> _collapsed = {};
+  bool _opening = false;
+  bool _quickBusy = false;
+
+  bool _matches(SshProfile p, String q, Store store) {
+    if (q.isEmpty) return true;
+    final jump = store.profileById(p.jumpHostId);
+    return p.displayName.toLowerCase().contains(q) ||
+        p.name.toLowerCase().contains(q) ||
+        p.host.toLowerCase().contains(q) ||
+        p.user.toLowerCase().contains(q) ||
+        p.group.toLowerCase().contains(q) ||
+        p.address.toLowerCase().contains(q) ||
+        '${p.host}:${p.port}'.toLowerCase().contains(q) ||
+        (jump != null && jump.displayName.toLowerCase().contains(q));
+  }
+
+  List<SshProfile> _filtered(Store store, String q) => store.profiles
+      .where((p) => _matches(p, q, store))
+      .toList()
+    ..sort((a, b) =>
+        a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
+
+  /// Text that clearly names a connection target rather than a search term.
+  bool _isExplicitAddress(String text) =>
+      text.contains('@') ||
+      text.contains('://') ||
+      text.startsWith('[') ||
+      RegExp(r':\d+$').hasMatch(text);
+
+  String _sectionLabel(String key) => switch (key) {
+        '@favorites' => '★ Favorites',
+        '@recent' => 'Recent',
+        '@ungrouped' => 'Ungrouped',
+        _ => key.startsWith('g:') ? key.substring(2) : key,
+      };
+
+  /// Pushes a route once; double taps while a screen is opening are ignored.
+  Future<void> _push(Widget screen) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => screen));
+    } finally {
+      _opening = false;
+    }
+  }
 
   void _connect(SshProfile p) {
+    if (_opening) return;
     context.read<SessionManager>().open(p);
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const TerminalScreen()));
+    _push(const TerminalScreen());
   }
 
   void _openSftp(SshProfile p) {
+    if (_opening) return;
     context.read<SessionManager>().openSftp(p);
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const TerminalScreen()));
+    _push(const TerminalScreen());
   }
 
-  Future<void> _edit([SshProfile? p]) async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => ProfileEditScreen(profile: p)));
-  }
+  Future<void> _edit([SshProfile? p]) =>
+      _push(ProfileEditScreen(profile: p));
 
-  void _quickConnect() {
-    final p = SshProfile.parseQuick(_search.text);
-    if (p == null) return;
-    _connect(p);
+  Future<void> _quickConnect() async {
+    final text = _search.text.trim();
+    if (text.isEmpty) return;
+    final store = context.read<Store>();
+    final q = text.toLowerCase();
+    final matches = _filtered(store, q);
+    final explicit = _isExplicitAddress(text);
+    if (matches.isNotEmpty) {
+      final exact = matches
+          .where((p) =>
+              p.displayName.toLowerCase() == q ||
+              p.name.toLowerCase() == q ||
+              p.host.toLowerCase() == q ||
+              p.address.toLowerCase() == q ||
+              '${p.host}:${p.port}' == q)
+          .firstOrNull;
+      if (exact != null) {
+        _connect(exact);
+        return;
+      }
+      if (!explicit) {
+        _connect(matches.first);
+        return;
+      }
+    }
+    final parsed = SshProfile.parseQuick(text);
+    if (parsed == null) {
+      toast('Invalid address. Use user@host:port');
+      return;
+    }
+    if (_quickBusy) return;
+    _quickBusy = true;
+    try {
+      // Reuse the saved endpoint, or persist it so a remembered password has a
+      // profile that can later be deleted.
+      final same = store.profiles
+          .where((e) =>
+              e.host == parsed.host &&
+              e.port == parsed.port &&
+              e.user == parsed.user)
+          .firstOrNull;
+      final target = same ?? parsed;
+      if (same == null) await store.saveProfile(parsed);
+      if (!mounted) return;
+      _connect(target);
+    } catch (e) {
+      toast('Quick connect failed: $e');
+    } finally {
+      _quickBusy = false;
+    }
   }
 
   void _openLocalShell() {
+    if (_opening) return;
     context.read<SessionManager>().openLocalShell();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const TerminalScreen()));
+    _push(const TerminalScreen());
   }
 
   Future<void> _openLinuxEnv() async {
-    final mgr = context.read<SessionManager>();
-    await mgr.linuxEnv.refresh();
-    if (!mounted) return;
-    if (mgr.linuxEnv.isReady) {
-      mgr.openLinuxEnv();
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const TerminalScreen()));
-    } else {
-      await Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const LinuxEnvScreen()));
+    if (_opening) return;
+    _opening = true;
+    try {
+      final mgr = context.read<SessionManager>();
+      await mgr.linuxEnv.refresh();
+      if (!mounted) return;
+      if (mgr.linuxEnv.isReady) {
+        mgr.openLinuxEnv();
+        await Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const TerminalScreen()));
+      } else {
+        await Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const LinuxEnvScreen()));
+      }
+    } finally {
+      _opening = false;
     }
   }
 
@@ -89,38 +180,39 @@ class _HomeScreenState extends State<HomeScreen> {
     final sessions = context.watch<SessionManager>();
     final q = _search.text.trim().toLowerCase();
     final looksLikeQuick =
-        q.contains('@') || RegExp(r'^[\w.-]+(:\d+)?$').hasMatch(q);
+        _isExplicitAddress(q) || RegExp(r'^[\w.-]+$').hasMatch(q);
 
-    final filtered =
-        store.profiles.where((p) {
-          if (q.isEmpty) return true;
-          return p.displayName.toLowerCase().contains(q) ||
-              p.host.toLowerCase().contains(q) ||
-              p.user.toLowerCase().contains(q) ||
-              p.group.toLowerCase().contains(q);
-        }).toList()..sort(
-          (a, b) => a.displayName.toLowerCase().compareTo(
-            b.displayName.toLowerCase(),
-          ),
-        );
+    final filtered = _filtered(store, q);
 
     final sections = <String, List<SshProfile>>{};
     if (q.isEmpty) {
       final favs = filtered.where((p) => p.isFavorite).toList();
-      if (favs.isNotEmpty) sections['★ Favorites'] = favs;
+      if (favs.isNotEmpty) sections['@favorites'] = favs;
       final recent = filtered.where((p) => p.lastUsed != null).toList()
         ..sort((a, b) => b.lastUsed!.compareTo(a.lastUsed!));
-      if (recent.length > 1) sections['Recent'] = recent.take(4).toList();
+      if (recent.length > 1) sections['@recent'] = recent.take(4).toList();
     }
     for (final p in filtered) {
       sections
-          .putIfAbsent(p.group.isEmpty ? 'Ungrouped' : p.group, () => [])
+          .putIfAbsent(p.group.isEmpty ? '@ungrouped' : 'g:${p.group}', () => [])
           .add(p);
     }
-    if (sections.containsKey('Ungrouped')) {
-      final u = sections.remove('Ungrouped')!;
-      sections['Ungrouped'] = u;
+    // Namespaced keys keep user groups called "Recent" etc. distinct, and
+    // groups are ordered by name with the special sections first.
+    final ordered = <String, List<SshProfile>>{};
+    for (final k in const ['@favorites', '@recent']) {
+      final v = sections.remove(k);
+      if (v != null) ordered[k] = v;
     }
+    final groupKeys = sections.keys.where((k) => k != '@ungrouped').toList()
+      ..sort((a, b) => _sectionLabel(a)
+          .toLowerCase()
+          .compareTo(_sectionLabel(b).toLowerCase()));
+    for (final k in groupKeys) {
+      ordered[k] = sections[k]!;
+    }
+    final ungrouped = sections.remove('@ungrouped');
+    if (ungrouped != null) ordered['@ungrouped'] = ungrouped;
 
     return Scaffold(
       appBar: AppBar(
@@ -151,16 +243,12 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             tooltip: 'SSH keys',
             icon: const Icon(Icons.vpn_key_outlined),
-            onPressed: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const KeysScreen())),
+            onPressed: () => _push(const KeysScreen()),
           ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+            onPressed: () => _push(const SettingsScreen()),
           ),
         ],
       ),
@@ -238,74 +326,89 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   subtitle: Text('${sessions.connectedCount} connected'),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const TerminalScreen()),
-                  ),
+                  onTap: () => _push(const TerminalScreen()),
                 ),
               ),
             ),
           Expanded(
             child: store.profiles.isEmpty
                 ? _empty(context)
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
-                    children: [
-                      for (final entry in sections.entries) ...[
-                        InkWell(
-                          onTap: () => setState(
-                            () => _collapsed.contains(entry.key)
-                                ? _collapsed.remove(entry.key)
-                                : _collapsed.add(entry.key),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _collapsed.contains(entry.key)
-                                      ? Icons.chevron_right
-                                      : Icons.expand_more,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  entry.key.toUpperCase(),
-                                  style: Theme.of(context).textTheme.labelMedium
-                                      ?.copyWith(
-                                        letterSpacing: 1,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.outline,
-                                      ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '${entry.value.length}',
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.outline,
-                                      ),
-                                ),
-                              ],
+                : ordered.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Text(
+                            'No hosts match "${_search.text.trim()}"',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.outline,
                             ),
                           ),
                         ),
-                        if (!_collapsed.contains(entry.key))
-                          for (final p in entry.value)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: _ProfileTile(
-                                profile: p,
-                                onConnect: () => _connect(p),
-                                onSftp: () => _openSftp(p),
-                                onEdit: () => _edit(p),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+                        children: [
+                          for (final entry in ordered.entries) ...[
+                            InkWell(
+                              onTap: () => setState(
+                                () => _collapsed.contains(entry.key)
+                                    ? _collapsed.remove(entry.key)
+                                    : _collapsed.add(entry.key),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _collapsed.contains(entry.key)
+                                          ? Icons.chevron_right
+                                          : Icons.expand_more,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _sectionLabel(entry.key).toUpperCase(),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium
+                                          ?.copyWith(
+                                            letterSpacing: 1,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.outline,
+                                          ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${entry.value.length}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.outline,
+                                          ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                      ],
-                    ],
-                  ),
+                            if (!_collapsed.contains(entry.key))
+                              for (final p in entry.value)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: _ProfileTile(
+                                    profile: p,
+                                    onConnect: () => _connect(p),
+                                    onSftp: () => _openSftp(p),
+                                    onEdit: () => _edit(p),
+                                  ),
+                                ),
+                          ],
+                        ],
+                      ),
           ),
         ],
       ),

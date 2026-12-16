@@ -58,7 +58,18 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await context.read<SessionManager>().linuxEnv.uninstall();
+    setState(() => _busy = true);
+    try {
+      await context.read<SessionManager>().linuxEnv.uninstall();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Remove failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _open() {
@@ -149,6 +160,14 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
                       ? null
                       : env.progress,
                 ),
+                if (env.status == LinuxEnvStatus.installing)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: env.cancelInstall,
+                      child: const Text('Cancel'),
+                    ),
+                  ),
               ],
               if (env.error != null) ...[
                 const SizedBox(height: 12),

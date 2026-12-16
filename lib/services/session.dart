@@ -53,6 +53,15 @@ class TerminalSession extends InteractiveTerminalSession {
   final List<SSHDynamicForward> _dynamicForwards = [];
   bool _closed = false;
 
+  /// Bumped by every connect/close. Async continuations compare it and bail
+  /// out once a newer connection has taken over.
+  int _generation = 0;
+
+  /// Connects and teardowns are serialized through these chains so an old
+  /// connection is fully released before a new one starts.
+  Future<void> _connectTask = Future.value();
+  Future<void> _teardownTask = Future.value();
+
   SSHClient? get client => _clients.isEmpty ? null : _clients.last;
   @override
   String get title =>
@@ -76,34 +85,59 @@ class TerminalSession extends InteractiveTerminalSession {
   }
 
   @override
-  Future<void> connect() async {
-    if (_closed) return;
-    await _teardown();
+  Future<void> connect() {
+    if (_closed) return Future.value();
+    final gen = ++_generation;
+    // Switch the UI immediately, before the async teardown of the previous
+    // connection, so overlapping Reconnect/Enter taps share one attempt.
     state = SessionState.connecting;
     error = null;
     notifyListeners();
+    return _connectTask = _connectTask
+        .catchError((_) {})
+        .then((_) => _connectOnce(gen))
+        .catchError((_) {});
+  }
+
+  Future<void> _connectOnce(int gen) async {
+    if (_closed || gen != _generation) return;
     try {
-      _clients = await SshConnector(store).connect(
+      await _teardown();
+      if (_closed || gen != _generation) return;
+      final clients = await SshConnector(store).connect(
         profile,
         log: _log,
         onBanner: (b) => terminal.write(b.replaceAll('\n', '\r\n')),
       );
-      if (_closed) {
-        await _teardown();
+      if (_closed || gen != _generation) {
+        for (final c in clients.reversed) {
+          await _closeClient(c);
+        }
         return;
       }
+      _clients = clients;
+      final c = clients.last;
       // Let the TerminalView lay out first so the PTY starts at the real size.
       await WidgetsBinding.instance.endOfFrame.timeout(
         const Duration(milliseconds: 500),
         onTimeout: () {},
       );
-      final shell = await client!.shell(
+      if (_closed || gen != _generation) {
+        await _teardown();
+        return;
+      }
+      final shell = await c.shell(
         pty: SSHPtyConfig(
           type: profile.term.isEmpty ? 'xterm-256color' : profile.term,
           width: terminal.viewWidth,
           height: terminal.viewHeight,
         ),
       );
+      if (_closed || gen != _generation) {
+        shell.close();
+        await _teardown();
+        return;
+      }
       _shell = shell;
       shell.resizeTerminal(terminal.viewWidth, terminal.viewHeight);
       _subs.add(
@@ -118,19 +152,24 @@ class TerminalSession extends InteractiveTerminalSession {
             .transform(const Utf8Decoder(allowMalformed: true))
             .listen(terminal.write),
       );
-      if (_closed) {
-        await _teardown();
-        return;
-      }
       state = SessionState.connected;
       store.touchProfile(profile);
       notifyListeners();
 
-      shell.done.then((_) => _onClosed(null));
-      client!.done.then((_) => _onClosed(null), onError: (e) => _onClosed(e));
+      // Scope the close callbacks to this connection: a stale shell/client
+      // must not tear down a session that has since been reconnected.
+      shell.done.then(
+        (_) => _onClosed(null, gen),
+        onError: (Object e) => _onClosed(e, gen),
+      );
+      c.done.then(
+        (_) => _onClosed(null, gen),
+        onError: (Object e) => _onClosed(e, gen),
+      );
 
-      await _startForwards(profile.forwards);
+      await _startForwards(profile.forwards, gen);
 
+      if (_closed || gen != _generation) return;
       if (profile.startupCommand.trim().isNotEmpty) {
         for (final line in profile.startupCommand.split('\n')) {
           if (line.trim().isEmpty) continue;
@@ -138,13 +177,19 @@ class TerminalSession extends InteractiveTerminalSession {
         }
       }
     } catch (e) {
-      if (_closed) return;
+      if (_closed || gen != _generation) {
+        await _teardown();
+        return;
+      }
       error = _describe(e);
       state = SessionState.failed;
       terminal.write('\r\n\x1b[31m✖ ${error!}\x1b[0m\r\n');
       terminal.write('\x1b[36mPress Enter to reconnect\x1b[0m\r\n');
+      // Invalidate work still holding this dead connection (e.g. a port
+      // forward that is mid-await) before releasing its resources.
+      _generation++;
       await _teardown();
-      notifyListeners();
+      if (gen + 1 == _generation && !_closed) notifyListeners();
     }
   }
 
@@ -159,8 +204,9 @@ class TerminalSession extends InteractiveTerminalSession {
     return e.toString();
   }
 
-  void _onClosed(Object? e) {
-    if (_closed || state != SessionState.connected) return;
+  void _onClosed(Object? e, int gen) {
+    if (_closed || gen != _generation) return;
+    if (state != SessionState.connected) return;
     state = SessionState.disconnected;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
@@ -174,24 +220,44 @@ class TerminalSession extends InteractiveTerminalSession {
       '\r\n\x1b[33m● Session closed${e != null ? ': ${_describe(e)}' : ''}\x1b[0m\r\n',
     );
     terminal.write('\x1b[36mPress Enter to reconnect\x1b[0m\r\n');
-    _teardown();
+    // Invalidate async work (port forwards, pending shell setup) that still
+    // refers to the dead connection before releasing its resources.
+    _generation++;
+    activeForwards.clear();
+    unawaited(_teardown());
     notifyListeners();
   }
 
-  Future<void> _startForwards(List<PortForward> forwards) async {
-    final c = client!;
+  Future<void> _startForwards(List<PortForward> forwards, int gen) async {
+    final c = client;
+    if (c == null) return;
+    bool live() => !_closed && gen == _generation;
     for (final f in forwards) {
+      if (!live()) return;
       try {
         switch (f.type) {
           case ForwardType.local:
             final server = await ServerSocket.bind(f.host, f.port);
+            if (!live()) {
+              await server.close();
+              return;
+            }
             _localServers.add(server);
             server.listen((socket) async {
+              if (!live()) {
+                socket.destroy();
+                return;
+              }
               try {
                 final channel = await c.forwardLocal(
                   f.targetAddress,
                   f.targetPort,
                 );
+                if (!live()) {
+                  channel.destroy();
+                  socket.destroy();
+                  return;
+                }
                 channel.stream
                     .cast<List<int>>()
                     .pipe(socket)
@@ -204,13 +270,26 @@ class TerminalSession extends InteractiveTerminalSession {
           case ForwardType.remote:
             final fwd = await c.forwardRemote(host: f.host, port: f.port);
             if (fwd == null) throw Exception('server refused');
+            if (!live()) {
+              fwd.close();
+              return;
+            }
             _remoteForwards.add(fwd);
             fwd.connections.listen((channel) async {
+              if (!live()) {
+                channel.destroy();
+                return;
+              }
               try {
                 final socket = await Socket.connect(
                   f.targetAddress,
                   f.targetPort,
                 );
+                if (!live()) {
+                  socket.destroy();
+                  channel.destroy();
+                  return;
+                }
                 channel.stream
                     .cast<List<int>>()
                     .pipe(socket)
@@ -221,9 +300,15 @@ class TerminalSession extends InteractiveTerminalSession {
               }
             });
           case ForwardType.dynamic:
-            _dynamicForwards.add(
-              await c.forwardDynamic(bindHost: f.host, bindPort: f.port),
+            final fwd = await c.forwardDynamic(
+              bindHost: f.host,
+              bindPort: f.port,
             );
+            if (!live()) {
+              await fwd.close();
+              return;
+            }
+            _dynamicForwards.add(fwd);
         }
         activeForwards.add(f.label);
         _log('Forwarding ${f.label}');
@@ -231,40 +316,73 @@ class TerminalSession extends InteractiveTerminalSession {
         _log('Port forward ${f.label} failed: $e');
       }
     }
-    notifyListeners();
+    if (live()) notifyListeners();
   }
 
   /// Adds a port forward at runtime (not saved to the profile).
   @override
   Future<void> addForward(PortForward f) async {
     if (client == null) return;
-    await _startForwards([f]);
+    await _startForwards([f], _generation);
   }
 
-  Future<void> _teardown() async {
-    for (final s in _subs) {
-      await s.cancel();
-    }
+  Future<void> _closeClient(SSHClient c) async {
+    try {
+      await c.close();
+    } catch (_) {}
+  }
+
+  /// Releases the current connection. Calls are serialized, and each list is
+  /// snapshotted and cleared synchronously so resources opened by a newer
+  /// connection are never touched.
+  Future<void> _teardown() {
+    return _teardownTask = _teardownTask
+        .catchError((_) {})
+        .then((_) => _teardownOnce());
+  }
+
+  Future<void> _teardownOnce() async {
+    final subs = List<StreamSubscription>.of(_subs);
     _subs.clear();
-    for (final s in _localServers) {
-      await s.close();
-    }
+    final servers = List<ServerSocket>.of(_localServers);
     _localServers.clear();
-    for (final f in _remoteForwards) {
-      f.close();
-    }
+    final remote = List<SSHRemoteForward>.of(_remoteForwards);
     _remoteForwards.clear();
-    for (final f in _dynamicForwards) {
-      await f.close();
-    }
+    final dynamics = List<SSHDynamicForward>.of(_dynamicForwards);
     _dynamicForwards.clear();
-    activeForwards.clear();
-    _shell?.close();
+    final shell = _shell;
     _shell = null;
-    for (final c in _clients.reversed) {
-      c.close();
+    final clients = List<SSHClient>.of(_clients);
+    _clients.clear();
+    activeForwards.clear();
+    for (final s in subs) {
+      try {
+        await s.cancel();
+      } catch (_) {}
     }
-    _clients = [];
+    for (final s in servers) {
+      try {
+        await s.close();
+      } catch (_) {}
+    }
+    for (final f in remote) {
+      try {
+        f.close();
+      } catch (_) {}
+    }
+    for (final f in dynamics) {
+      try {
+        await f.close();
+      } catch (_) {}
+    }
+    if (shell != null) {
+      try {
+        shell.close();
+      } catch (_) {}
+    }
+    for (final c in clients.reversed) {
+      await _closeClient(c);
+    }
   }
 
   @override
@@ -389,15 +507,42 @@ class SessionManager extends ChangeNotifier {
     return s;
   }
 
+  /// Whether two profile objects describe the same SSH endpoint.
+  static bool _sameConnection(SshProfile a, SshProfile b) =>
+      a.host == b.host &&
+      a.port == b.port &&
+      a.user == b.user &&
+      a.auth == b.auth &&
+      a.keyId == b.keyId &&
+      a.jumpHostId == b.jumpHostId &&
+      a.readyTimeout == b.readyTimeout;
+
   /// Opens an SFTP tab, or brings back the existing one for this host.
   SftpSession openSftp(SshProfile profile) {
     final existing = sessions
         .whereType<SftpSession>()
         .where((s) => s.profile.id == profile.id)
         .firstOrNull;
-    if (existing != null) {
+    if (existing != null && _sameConnection(existing.profile, profile)) {
       activate(sessions.indexOf(existing));
       return existing;
+    }
+    if (existing != null) {
+      // The host was edited since this tab was opened. The SFTP screen owns a
+      // live connection built from the old profile, so drop the stale tab and
+      // reopen it rather than mutating a live session's profile.
+      final i = sessions.indexOf(existing);
+      final rememberedPath = existing.path;
+      sessions.removeAt(i);
+      existing.removeListener(notifyListeners);
+      existing.dispose();
+      if (i < activeIndex) activeIndex--;
+      final reopened = SftpSession(profile)..path = rememberedPath;
+      reopened.addListener(notifyListeners);
+      sessions.add(reopened);
+      activeIndex = sessions.length - 1;
+      notifyListeners();
+      return reopened;
     }
     final s = SftpSession(profile);
     s.addListener(notifyListeners);

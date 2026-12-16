@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:convert/convert.dart';
@@ -75,6 +77,19 @@ class LinuxEnvService extends ChangeNotifier {
   Directory? _root;
   final List<LinuxInstallStep> steps = [];
 
+  // install/uninstall/launch repair are serialized through this tail; each
+  // operation owns the status while it runs.
+  Future<void> _operationTail = Future<void>.value();
+  bool _installInFlight = false;
+  bool _uninstallInFlight = false;
+  bool _cancelRequested = false;
+  bool? _killOnExitSupported;
+
+  static const _execRepairVersion = '2';
+  static const _extractProgressEntries = 25;
+  static const _connectTimeout = Duration(seconds: 30);
+  static const _idleTimeout = Duration(seconds: 60);
+
   /// App private home directory (shown as `$HOME` in the UI).
   Directory get homeDir => _home!;
 
@@ -92,6 +107,8 @@ class LinuxEnvService extends ChangeNotifier {
   Directory get rootfsDir => Directory('${root.path}/rootfs/ubuntu');
   Directory get cacheDir => Directory('${root.path}/cache');
   File get markerFile => File('${root.path}/ubuntu.ready');
+
+  File get _execRepairMarker => File('${root.path}/.execbits-repair');
 
   File get prootBin {
     final dir = nativeLibraryDir;
@@ -144,17 +161,42 @@ class LinuxEnvService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cancels a running [install] at the next safe point (chunk boundary,
+  /// between steps). Resumable partial downloads are kept.
+  void cancelInstall() {
+    _cancelRequested = true;
+  }
+
+  void _throwIfCancelled() {
+    if (_cancelRequested) throw const _InstallCancelled();
+  }
+
+  /// Chains [action] behind any running install/uninstall/repair.
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _operationTail = _operationTail.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
   Future<void> refresh() async {
+    // An install/uninstall owns status and steps; never downgrade it.
+    if (_installInFlight || _uninstallInFlight) return;
     status = LinuxEnvStatus.checking;
     error = null;
     notifyListeners();
     try {
-      _home = await getApplicationSupportDirectory();
-      _root = Directory('${_home!.path}/linux');
-      abi = await _detectAbi();
-      nativeLibraryDir = await _nativeLibDir();
+      await _prepare();
+      // An install may have started while paths were resolving.
+      if (_installInFlight || _uninstallInFlight) return;
       _resetSteps();
       await _markCachedSteps();
+      if (_installInFlight || _uninstallInFlight) return;
       if (await markerFile.exists() &&
           await Directory('${rootfsDir.path}/etc').exists() &&
           hasNativeProot) {
@@ -170,15 +212,34 @@ class LinuxEnvService extends ChangeNotifier {
         status = LinuxEnvStatus.missing;
       }
     } catch (e) {
+      if (_installInFlight || _uninstallInFlight) return;
       status = LinuxEnvStatus.failed;
       error = _friendlyError(e);
     }
     notifyListeners();
   }
 
+  /// Resolves app paths, ABI and native library dir without touching status.
+  Future<void> _prepare() async {
+    _home = await getApplicationSupportDirectory();
+    _root = Directory('${_home!.path}/linux');
+    abi = await _detectAbi();
+    nativeLibraryDir = await _nativeLibDir();
+  }
+
   Future<String?> _nativeLibDir() async {
     try {
       return await _channel.invokeMethod<String>('getNativeLibraryDir');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _readMarker() async {
+    try {
+      if (!await markerFile.exists()) return null;
+      final decoded = jsonDecode(await markerFile.readAsString());
+      return decoded is Map<String, dynamic> ? decoded : null;
     } catch (_) {
       return null;
     }
@@ -192,10 +253,31 @@ class LinuxEnvService extends ChangeNotifier {
     final tarball = File(
       '${cacheDir.path}/ubuntu-$_ubuntuCodename-$arch.tar.xz',
     );
-    if (await tarball.exists()) {
-      final expected = _rootfsSha256[arch];
-      if (expected != null && await _fileSha256(tarball) == expected) {
+    final expected = _rootfsSha256[arch];
+    if (await tarball.exists() && expected != null) {
+      // A verified checksum recorded in the marker avoids re-hashing the
+      // whole tarball on every refresh.
+      final marker = await _readMarker();
+      final length = await tarball.length();
+      if (marker?['tarballSha256'] == expected &&
+          marker?['tarballSize'] == length) {
         _setStep('ubuntu-download', LinuxInstallStepState.done);
+      } else {
+        try {
+          if (await _fileSha256(tarball) == expected) {
+            _setStep('ubuntu-download', LinuxInstallStepState.done);
+            // Remember the verification so older installs stop re-hashing.
+            if (marker != null) {
+              marker['tarballSha256'] = expected;
+              marker['tarballSize'] = length;
+              try {
+                await markerFile.writeAsString(jsonEncode(marker));
+              } catch (_) {}
+            }
+          }
+        } catch (_) {
+          // Unreadable cache: leave the step pending, install re-downloads.
+        }
       }
     }
     if (await Directory('${rootfsDir.path}/etc').exists()) {
@@ -206,7 +288,9 @@ class LinuxEnvService extends ChangeNotifier {
   Future<String> _detectAbi() async {
     try {
       final v = await _channel.invokeMethod<String>('getAbi');
-      if (v != null && _rootfsUrls.containsKey(v)) return v;
+      // Return the raw ABI: callers check it against _rootfsUrls and show a
+      // clear "unsupported CPU architecture" error instead of guessing.
+      if (v != null && v.isNotEmpty) return v;
     } catch (_) {}
     return 'aarch64';
   }
@@ -219,15 +303,23 @@ class LinuxEnvService extends ChangeNotifier {
   }
 
   /// Downloads + extracts Ubuntu rootfs into `$HOME/linux` (proot is bundled).
-  Future<void> install({http.Client? client}) async {
+  ///
+  /// Serialized against [uninstall] and [ensureLaunchReady]; status stays
+  /// [LinuxEnvStatus.installing] for the whole operation.
+  Future<void> install({http.Client? client}) =>
+      _serialize(() => _install(client: client));
+
+  Future<void> _install({http.Client? client}) async {
     final httpClient = client ?? http.Client();
+    _installInFlight = true;
+    _cancelRequested = false;
     status = LinuxEnvStatus.installing;
     error = null;
     progress = 0;
     progressLabel = 'Preparing…';
     notifyListeners();
     try {
-      await refresh();
+      await _prepare();
       if (_root == null || _home == null) {
         throw StateError('linux home not initialized');
       }
@@ -247,6 +339,7 @@ class LinuxEnvService extends ChangeNotifier {
       await Directory('${root.path}/tmp').create(recursive: true);
       await Directory('${root.path}/l2s').create(recursive: true);
 
+      _throwIfCancelled();
       final tarball = File(
         '${cacheDir.path}/ubuntu-$_ubuntuCodename-$arch.tar.xz',
       );
@@ -264,6 +357,7 @@ class LinuxEnvService extends ChangeNotifier {
           notifyListeners();
         },
       );
+      _throwIfCancelled();
       _setStep('ubuntu-download', LinuxInstallStepState.done);
 
       progressLabel = 'Extracting Ubuntu…';
@@ -271,8 +365,10 @@ class LinuxEnvService extends ChangeNotifier {
       _setStep('ubuntu-extract', LinuxInstallStepState.running);
       notifyListeners();
       await _extractRootfs(tarball);
+      _throwIfCancelled();
       _setStep('ubuntu-extract', LinuxInstallStepState.done);
 
+      await markerFile.parent.create(recursive: true);
       await markerFile.writeAsString(
         jsonEncode({
           'distro': 'ubuntu',
@@ -281,6 +377,8 @@ class LinuxEnvService extends ChangeNotifier {
           'prootDistro': _prootDistroVersion,
           'proot': 'jniLibs/libproot.so',
           'home': '\$HOME/linux',
+          'tarballSha256': _rootfsSha256[arch],
+          'tarballSize': await tarball.length(),
           'installedAt': DateTime.now().toUtc().toIso8601String(),
         }),
       );
@@ -289,27 +387,58 @@ class LinuxEnvService extends ChangeNotifier {
       progressLabel = 'Ready';
       status = LinuxEnvStatus.ready;
       notifyListeners();
-    } catch (e) {
-      status = LinuxEnvStatus.failed;
-      error = _friendlyError(e);
-      progressLabel = 'Failed';
+    } on _InstallCancelled {
+      status = LinuxEnvStatus.missing;
+      error = null;
+      progress = 0;
+      progressLabel = 'Cancelled';
       for (final s in steps) {
         if (s.state == LinuxInstallStepState.running) {
-          s.state = LinuxInstallStepState.failed;
+          s.state = LinuxInstallStepState.pending;
         }
       }
       notifyListeners();
       rethrow;
+    } catch (e) {
+      _reportFailure(e);
+      rethrow;
     } finally {
+      _installInFlight = false;
+      _cancelRequested = false;
       if (client == null) httpClient.close();
     }
   }
 
-  Future<String> _fileSha256(File file) async {
+  void _reportFailure(Object e) {
+    status = LinuxEnvStatus.failed;
+    error = _friendlyError(e);
+    progressLabel = 'Failed';
+    for (final s in steps) {
+      if (s.state == LinuxInstallStepState.running) {
+        s.state = LinuxInstallStepState.failed;
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<String> _fileSha256(File file) {
+    final path = file.path;
+    // Hashing a 200–400 MB tarball blocks the UI isolate; run it off-thread.
+    return Isolate.run(() => _fileSha256Sync(path));
+  }
+
+  static String _fileSha256Sync(String path) {
     final digest = AccumulatorSink<Digest>();
     final hash = sha256.startChunkedConversion(digest);
-    await for (final chunk in file.openRead()) {
-      hash.add(chunk);
+    final raf = File(path).openSync();
+    try {
+      while (true) {
+        final chunk = raf.readSync(1 << 20);
+        if (chunk.isEmpty) break;
+        hash.add(chunk);
+      }
+    } finally {
+      raf.closeSync();
     }
     hash.close();
     return digest.events.single.toString();
@@ -317,6 +446,9 @@ class LinuxEnvService extends ChangeNotifier {
 
   /// Downloads [url] to [dest], skipping when checksum matches and resuming
   /// partial `.partial` files via HTTP Range when the server allows it.
+  ///
+  /// Connect and idle timeouts are enforced; [cancelInstall] aborts at the
+  /// next chunk. Non-2xx bodies are drained so the connection is reusable.
   Future<void> _downloadFile(
     String url,
     File dest, {
@@ -324,6 +456,7 @@ class LinuxEnvService extends ChangeNotifier {
     required http.Client client,
     void Function(double progress)? onProgress,
   }) async {
+    _throwIfCancelled();
     if (await dest.exists()) {
       if (expectedSha256 != null) {
         try {
@@ -349,7 +482,12 @@ class LinuxEnvService extends ChangeNotifier {
     if (existing > 0) {
       req.headers['Range'] = 'bytes=$existing-';
     }
-    final res = await client.send(req);
+    final http.StreamedResponse res;
+    try {
+      res = await client.send(req).timeout(_connectTimeout);
+    } on TimeoutException {
+      throw StateError('Download timed out connecting to $url');
+    }
 
     var append = false;
     if (res.statusCode == 206) {
@@ -359,6 +497,8 @@ class LinuxEnvService extends ChangeNotifier {
       append = false;
       if (await partial.exists()) await partial.delete();
     } else if (res.statusCode == 416 && existing > 0) {
+      await _drainResponse(res);
+      if (await dest.exists()) await dest.delete();
       await partial.rename(dest.path);
       if (expectedSha256 != null) {
         final got = await _fileSha256(dest);
@@ -373,6 +513,7 @@ class LinuxEnvService extends ChangeNotifier {
       onProgress?.call(1);
       return;
     } else {
+      await _drainResponse(res);
       throw StateError('Download failed (${res.statusCode}): $url');
     }
 
@@ -384,7 +525,8 @@ class LinuxEnvService extends ChangeNotifier {
     );
     var received = existing;
     try {
-      await for (final chunk in res.stream) {
+      await for (final chunk in res.stream.timeout(_idleTimeout)) {
+        _throwIfCancelled();
         sink.add(chunk);
         received += chunk.length;
         if (total > 0) onProgress?.call(received / total);
@@ -405,6 +547,13 @@ class LinuxEnvService extends ChangeNotifier {
         }
       }
       onProgress?.call(1);
+    } on TimeoutException {
+      try {
+        await sink.close();
+      } catch (_) {}
+      throw StateError(
+        'Download stalled for ${_idleTimeout.inSeconds}s: $url',
+      );
     } catch (e) {
       try {
         await sink.close();
@@ -413,55 +562,209 @@ class LinuxEnvService extends ChangeNotifier {
     }
   }
 
+  Future<void> _drainResponse(http.StreamedResponse res) async {
+    try {
+      await res.stream.drain<void>().timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // Error body could not be read; the status code is reported anyway.
+    }
+  }
+
   /// Extracts Ubuntu with the Dart `archive` package (no native busybox tar).
   Future<void> _extractRootfs(File tarball) async {
-    if (await rootfsDir.exists()) {
-      await rootfsDir.delete(recursive: true);
-    }
-    await rootfsDir.create(recursive: true);
+    final rootfsParent = Directory('${root.path}/rootfs');
+    await rootfsParent.create(recursive: true);
+    final staging = Directory('${rootfsParent.path}/_extract');
+    final backup = Directory('${rootfsParent.path}/_backup');
 
-    final staging = Directory('${root.path}/rootfs/_extract');
     if (await staging.exists()) await staging.delete(recursive: true);
+    await _checkFreeSpace(tarball);
     await staging.create(recursive: true);
 
     try {
-      await extractFileToDisk(
-        tarball.path,
-        staging.path,
-        throwOnError: true,
-      );
-    } catch (e) {
-      throw StateError(
-        'Extract failed for ${displayPath(tarball.path)}: ${_friendlyError(e)}',
-      );
-    }
+      progressLabel = 'Extracting Ubuntu…';
+      progress = 0.85;
+      notifyListeners();
+      await _extractToStaging(tarball, staging);
+      _throwIfCancelled();
 
-    Directory source = staging;
-    if (!await Directory('${staging.path}/etc').exists()) {
-      final kids = staging.listSync().whereType<Directory>().toList();
-      if (kids.length == 1 &&
-          await Directory('${kids.first.path}/etc').exists()) {
-        source = kids.first;
+      // The tarball may wrap everything in one top-level directory.
+      Directory source = staging;
+      if (!await Directory('${staging.path}/etc').exists()) {
+        final kids = staging.listSync();
+        if (kids.length == 1 &&
+            kids.first is Directory &&
+            await Directory('${kids.first.path}/etc').exists()) {
+          source = kids.first as Directory;
+        }
+      }
+      if (!await Directory('${source.path}/etc').exists()) {
+        throw StateError(
+          'Ubuntu rootfs looks incomplete (no /etc). Try reinstalling.',
+        );
+      }
+
+      // Swap atomically: old rootfs -> backup, staged -> rootfs, drop backup.
+      if (await backup.exists()) await backup.delete(recursive: true);
+      final hadOld = await rootfsDir.exists();
+      if (hadOld) await rootfsDir.rename(backup.path);
+      try {
+        await source.rename(rootfsDir.path);
+      } catch (_) {
+        if (hadOld &&
+            await backup.exists() &&
+            !await rootfsDir.exists()) {
+          try {
+            await backup.rename(rootfsDir.path);
+          } catch (_) {}
+        }
+        rethrow;
+      }
+      if (hadOld && await backup.exists()) {
+        try {
+          await backup.delete(recursive: true);
+        } catch (_) {}
+      }
+
+      // Dart/archive extract often drops +x; proot then errors:
+      // "'/usr/bin/env' is not executable". The old marker belongs to the
+      // previous rootfs, so force a repair of the fresh one. A failure here
+      // is retried by ensureLaunchReady(), the rootfs itself is installed.
+      try {
+        await fixRootfsExecBits(force: true);
+      } catch (_) {}
+      progress = 0.97;
+      notifyListeners();
+    } finally {
+      if (await staging.exists()) {
+        try {
+          await staging.delete(recursive: true);
+        } catch (_) {}
       }
     }
+  }
 
-    if (await rootfsDir.exists()) await rootfsDir.delete(recursive: true);
-    await source.rename(rootfsDir.path);
-    if (await staging.exists()) {
-      try {
-        await staging.delete(recursive: true);
-      } catch (_) {}
+  /// Extracts on a worker isolate so the UI can repaint and show progress.
+  Future<void> _extractToStaging(File tarball, Directory staging) async {
+    final port = ReceivePort();
+    final done = Completer<void>();
+    Isolate? isolate;
+    StreamSubscription? sub;
+    try {
+      isolate = await Isolate.spawn(
+        _extractRootfsWorker,
+        <Object?>[tarball.path, staging.path, port.sendPort],
+        onExit: port.sendPort,
+        onError: port.sendPort,
+        errorsAreFatal: true,
+        debugName: 'nabby-rootfs-extract',
+      );
+      sub = port.listen((message) {
+        if (message == null) {
+          if (!done.isCompleted) {
+            done.completeError(
+              StateError('Ubuntu extraction stopped unexpectedly.'),
+            );
+          }
+          return;
+        }
+        if (message is! List || message.isEmpty) return;
+        switch (message[0]) {
+          case 'progress':
+            final entries = message.length > 1 ? message[1] as int? ?? 0 : 0;
+            final fraction = entries / 2000;
+            progress = 0.85 + (fraction > 1 ? 1.0 : fraction) * 0.1;
+            progressLabel = 'Extracting Ubuntu… ($entries entries)';
+            notifyListeners();
+          case 'done':
+            if (!done.isCompleted) done.complete();
+          case 'error':
+            if (!done.isCompleted) {
+              done.completeError(StateError(
+                'Extract failed for ${displayPath(tarball.path)}: '
+                '${message.length > 1 ? message[1] : 'unknown error'}',
+              ));
+            }
+          default:
+            // Uncaught isolate error: [error, stackTrace].
+            if (!done.isCompleted) {
+              done.completeError(
+                StateError('Extract failed: ${message.first}'),
+              );
+            }
+        }
+      });
+      await done.future;
+    } finally {
+      await sub?.cancel();
+      port.close();
+      isolate?.kill(priority: Isolate.immediate);
     }
+  }
 
-    if (!await Directory('${rootfsDir.path}/etc').exists()) {
+  static Future<void> _extractRootfsWorker(List<Object?> args) async {
+    final tarballPath = args[0] as String;
+    final stagingPath = args[1] as String;
+    final port = args[2] as SendPort;
+    var entries = 0;
+    try {
+      await extractFileToDisk(
+        tarballPath,
+        stagingPath,
+        throwOnError: true,
+        // The tarball is fetched over HTTPS with a pinned SHA-256; Ubuntu
+        // needs absolute symlinks (update-alternatives and friends).
+        allowAbsoluteSymlinks: true,
+        callback: (_) {
+          entries++;
+          if (entries % _extractProgressEntries == 0) {
+            port.send(<Object?>['progress', entries]);
+          }
+        },
+      );
+      port.send(<Object?>['done', entries]);
+    } catch (e) {
+      port.send(<Object?>['error', e.toString()]);
+    }
+  }
+
+  Future<void> _checkFreeSpace(File tarball) async {
+    final available = await _availableBytes(root.path);
+    if (available == null) return; // df unavailable: let extraction report
+    final tarLength = await tarball.length();
+    var needed = tarLength * 6;
+    if (needed < 512 * 1024 * 1024) needed = 512 * 1024 * 1024;
+    // During the swap both the old and the new rootfs exist.
+    if (await rootfsDir.exists()) needed *= 2;
+    if (available < needed) {
       throw StateError(
-        'Ubuntu rootfs looks incomplete (no /etc). Try reinstalling.',
+        'Not enough free space: need about ${_formatBytes(needed)}, only '
+        '${_formatBytes(available)} available under '
+        '${displayPath(root.path)}.',
       );
     }
+  }
 
-    // Dart/archive extract often drops +x; proot then errors:
-    // "'/usr/bin/env' is not executable".
-    await fixRootfsExecBits();
+  Future<int?> _availableBytes(String path) async {
+    try {
+      final res = await Process.run('df', ['-k', path]);
+      if (res.exitCode != 0) return null;
+      final lines = (res.stdout as String).trim().split('\n');
+      if (lines.length < 2) return null;
+      final cols = lines.last.trim().split(RegExp(r'\s+'));
+      if (cols.length < 4) return null;
+      final kb = int.tryParse(cols[3]);
+      return kb == null ? null : kb * 1024;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes >= 1 << 30) {
+      return '${(bytes / (1 << 30)).toStringAsFixed(1)} GiB';
+    }
+    return '${(bytes / (1 << 20)).toStringAsFixed(0)} MiB';
   }
 
   Future<void> _chmodX(String path) async {
@@ -476,8 +779,8 @@ class LinuxEnvService extends ChangeNotifier {
 
   Future<void> _chmodTree(String path) async {
     try {
-      await _channel.invokeMethod('chmodTree', {'path': path});
-      return;
+      final ok = await _channel.invokeMethod<bool>('chmodTree', {'path': path});
+      if (ok == true) return;
     } catch (_) {}
     final dir = Directory(path);
     if (!await dir.exists()) return;
@@ -486,8 +789,13 @@ class LinuxEnvService extends ChangeNotifier {
     }
   }
 
-  /// Restore execute bits on guest binaries (safe to call on every launch).
-  Future<void> fixRootfsExecBits() async {
+  /// Restore execute bits on guest binaries.
+  ///
+  /// Runs at most once per rootfs/version: a marker records the completed
+  /// repair, so launches stay cheap. [force] repairs a freshly extracted
+  /// rootfs even when an old marker is still around.
+  Future<void> fixRootfsExecBits({bool force = false}) async {
+    if (!force && await _hasExecRepairMarker()) return;
     const dirs = [
       'bin',
       'sbin',
@@ -507,9 +815,30 @@ class LinuxEnvService extends ChangeNotifier {
       'usr/lib/arm-linux-gnueabihf',
       'usr/lib/x86_64-linux-gnu',
     ];
+    String rootfs;
+    try {
+      rootfs = await rootfsDir.resolveSymbolicLinks();
+    } catch (_) {
+      rootfs = rootfsDir.absolute.path;
+    }
+    final seen = <String>[];
     for (final rel in dirs) {
       final d = Directory('${rootfsDir.path}/$rel');
-      if (await d.exists()) await _chmodTree(d.path);
+      if (!await d.exists()) continue;
+      String real;
+      try {
+        real = await d.resolveSymbolicLinks();
+      } catch (_) {
+        continue;
+      }
+      // Never chmod outside the rootfs, and skip aliases (/bin -> /usr/bin)
+      // and trees already covered by an earlier parent.
+      if (real != rootfs && !real.startsWith('$rootfs/')) continue;
+      if (seen.any((kept) => real == kept || real.startsWith('$kept/'))) {
+        continue;
+      }
+      seen.add(real);
+      await _chmodTree(real);
     }
     for (final rel in [
       'usr/bin/env',
@@ -521,10 +850,28 @@ class LinuxEnvService extends ChangeNotifier {
       final f = File('${rootfsDir.path}/$rel');
       if (await f.exists()) await _chmodX(f.path);
     }
+    try {
+      await _execRepairMarker.writeAsString(_execRepairVersion, flush: true);
+    } catch (_) {
+      // Repair still succeeded; the next launch simply repeats it.
+    }
+  }
+
+  Future<bool> _hasExecRepairMarker() async {
+    try {
+      if (!await _execRepairMarker.exists()) return false;
+      return await _execRepairMarker.readAsString() == _execRepairVersion;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Ensures rootfs + loader look launchable (repairs older installs in place).
-  Future<void> ensureLaunchReady() async {
+  ///
+  /// Serialized against install/uninstall.
+  Future<void> ensureLaunchReady() => _serialize(_ensureLaunchReady);
+
+  Future<void> _ensureLaunchReady() async {
     if (_root == null || nativeLibraryDir == null) await refresh();
     if (!hasNativeProot) {
       throw StateError('Bundled proot runtime missing. Reinstall Nabby.');
@@ -536,24 +883,84 @@ class LinuxEnvService extends ChangeNotifier {
     if (!await loader.exists()) {
       throw StateError('Bundled proot loader missing (libproot-loader.so).');
     }
-    // Always re-apply +x — cheap and fixes previous broken extracts.
     await fixRootfsExecBits();
     await Directory('${root.path}/tmp').create(recursive: true);
     await Directory('${root.path}/l2s').create(recursive: true);
+    if (_killOnExitSupported == null && await prootBin.exists()) {
+      _killOnExitSupported = await _probeKillOnExit();
+    }
   }
 
-  /// Removes the embedded Ubuntu environment (keeps SSH data untouched).
-  Future<void> uninstall() async {
-    if (_root == null) await refresh();
-    if (_root != null && await _root!.exists()) {
-      await _root!.delete(recursive: true);
+  /// proot rejects `--kill-on-exit` when its build predates it, so probe the
+  /// bundled binary once per service instance.
+  Future<bool> _probeKillOnExit() async {
+    Process? proc;
+    try {
+      proc = await Process.start(prootBin.path, ['--help']);
+      final output = await Future.wait([
+        proc.stdout.transform(utf8.decoder).join(),
+        proc.stderr.transform(utf8.decoder).join(),
+      ]).timeout(const Duration(seconds: 5));
+      final code = await proc.exitCode.timeout(const Duration(seconds: 2));
+      return code == 0 && output.join().contains('kill-on-exit');
+    } catch (_) {
+      try {
+        proc?.kill(ProcessSignal.sigkill);
+      } catch (_) {}
+      return false;
     }
-    status = LinuxEnvStatus.missing;
-    error = null;
-    progress = 0;
-    progressLabel = '';
-    _resetSteps();
-    notifyListeners();
+  }
+
+  /// Removes the embedded Ubuntu environment (keeps SSH data and the
+  /// downloaded tarball cache untouched).
+  ///
+  /// Serialized against [install]; only reports [LinuxEnvStatus.missing]
+  /// once the deletes succeeded.
+  Future<void> uninstall() => _serialize(_uninstall);
+
+  Future<void> _uninstall() async {
+    if (_root == null) await refresh();
+    final root = _root;
+    if (root == null) return;
+    _uninstallInFlight = true;
+    try {
+      final targets = <FileSystemEntity>[
+        Directory('${root.path}/rootfs'),
+        markerFile,
+        _execRepairMarker,
+        Directory('${root.path}/tmp'),
+        Directory('${root.path}/l2s'),
+      ];
+      Object? failure;
+      StackTrace? failureStack;
+      for (final target in targets) {
+        try {
+          if (await target.exists()) await target.delete(recursive: true);
+        } catch (e, st) {
+          failure ??= e;
+          failureStack ??= st;
+        }
+      }
+      if (failure != null) {
+        error = _friendlyError(failure);
+        status = await Directory('${rootfsDir.path}/etc').exists()
+            ? LinuxEnvStatus.ready
+            : LinuxEnvStatus.failed;
+        notifyListeners();
+        Error.throwWithStackTrace(
+          failure,
+          failureStack ?? StackTrace.current,
+        );
+      }
+      status = LinuxEnvStatus.missing;
+      error = null;
+      progress = 0;
+      progressLabel = '';
+      _resetSteps();
+      notifyListeners();
+    } finally {
+      _uninstallInFlight = false;
+    }
   }
 
   /// Argv for an interactive Ubuntu login — equivalent to
@@ -563,9 +970,10 @@ class LinuxEnvService extends ChangeNotifier {
     // Avoid `/usr/bin/env` as the first guest program when possible; bash is
     // enough. Guest env is set via `--change-id`/`-0` + exported host vars
     // that proot passes through carefully — we set them in the bash -lc.
-    return [
+    final argv = <String>[
       prootBin.path,
       '--link2symlink',
+      if (_killOnExitSupported == true) '--kill-on-exit',
       '-0',
       '-r',
       rootfs,
@@ -575,16 +983,24 @@ class LinuxEnvService extends ChangeNotifier {
       '/proc',
       '-b',
       '/sys',
-      '-b',
-      '/sdcard:/sdcard',
+    ];
+    if (Directory('/sdcard').existsSync()) {
+      argv.addAll(['-b', '/sdcard:/sdcard']);
+    }
+    argv.addAll([
       '-w',
       '/root',
       '/bin/bash',
       '-lc',
-      'export HOME=/root USER=root TERM=xterm-256color LANG=C.UTF-8 '
+      // Do not leak host-only paths into the guest.
+      'unset TMPDIR LD_LIBRARY_PATH PROOT_TMP_DIR PROOT_L2S_DIR '
+          'PROOT_LOADER PROOT_LOADER_32; '
+          'export TMPDIR=/tmp HOME=/root USER=root LOGNAME=root '
+          'TERM=xterm-256color LANG=C.UTF-8 '
           'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; '
           'cd /root; exec /bin/bash -l',
-    ];
+    ]);
+    return argv;
   }
 
   /// Host-side env for launching bundled proot (Android W^X safe).
@@ -624,4 +1040,11 @@ class LinuxEnvService extends ChangeNotifier {
         color: 0xFF5BC0BE,
         term: 'xterm-256color',
       );
+}
+
+class _InstallCancelled implements Exception {
+  const _InstallCancelled();
+
+  @override
+  String toString() => 'Install cancelled';
 }

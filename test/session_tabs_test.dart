@@ -126,4 +126,34 @@ void main() {
     expect(manager.sessions, [a, c]);
     expect(manager.active, same(c));
   });
+
+  test('closing the only tab leaves no active tab', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final manager = SessionManager(Store(prefs), AppSettings(prefs));
+    final only = FakeTab(SshProfile(host: 'example.com', user: 'me'), 'only');
+    manager.sessions.add(only);
+
+    await manager.closeSession(only);
+
+    expect(manager.sessions, isEmpty);
+    expect(manager.active, isNull);
+  });
+
+  test('reordering tabs keeps the active tab', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final manager = SessionManager(Store(prefs), AppSettings(prefs));
+    final profile = SshProfile(host: 'example.com', user: 'me');
+    final a = FakeTab(profile, 'a');
+    final b = FakeTab(profile, 'b');
+    final c = FakeTab(profile, 'c');
+    manager.sessions.addAll([a, b, c]);
+    manager.activate(1);
+
+    manager.reorder(0, 2);
+
+    expect(manager.sessions, [b, c, a]);
+    expect(manager.active, same(b));
+  });
 }

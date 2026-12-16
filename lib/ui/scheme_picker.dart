@@ -56,15 +56,18 @@ class SchemePreview extends StatelessWidget {
   }
 }
 
-Future<String?> pickScheme(BuildContext context, String? current) {
-  return Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => _SchemePickerScreen(current: current)));
+Future<String?> pickScheme(BuildContext context, String? current,
+    {bool allowDefault = false}) {
+  return Navigator.of(context).push<String>(MaterialPageRoute(
+      builder: (_) =>
+          _SchemePickerScreen(current: current, allowDefault: allowDefault)));
 }
 
 class _SchemePickerScreen extends StatefulWidget {
-  const _SchemePickerScreen({this.current});
+  const _SchemePickerScreen({this.current, this.allowDefault = false});
 
   final String? current;
+  final bool allowDefault;
 
   @override
   State<_SchemePickerScreen> createState() => _SchemePickerScreenState();
@@ -109,9 +112,25 @@ class _SchemePickerScreenState extends State<_SchemePickerScreen> {
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.all(12),
-            itemCount: list.length,
+            itemCount: list.length + (widget.allowDefault ? 1 : 0),
             itemBuilder: (ctx, i) {
-              final s = list[i];
+              if (widget.allowDefault && i == 0) {
+                final selected = widget.current == null;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: ListTile(
+                      leading: Icon(selected
+                          ? Icons.check_circle
+                          : Icons.terminal),
+                      title: const Text('Use global default'),
+                      subtitle: const Text('Follow the app-wide terminal scheme'),
+                      onTap: () => Navigator.pop(context, ''),
+                    ),
+                  ),
+                );
+              }
+              final s = list[widget.allowDefault ? i - 1 : i];
               final selected = s.name == widget.current;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
