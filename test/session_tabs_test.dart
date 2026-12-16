@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nabby/l10n/app_localizations.dart';
 import 'package:nabby/models/profile.dart';
 import 'package:nabby/services/color_schemes.dart';
 import 'package:nabby/services/session.dart';
@@ -70,7 +71,11 @@ void main() {
           ChangeNotifierProvider<AppSettings>.value(value: settings),
           ChangeNotifierProvider<SessionManager>.value(value: manager),
         ],
-        child: const MaterialApp(home: TerminalScreen()),
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const TerminalScreen(),
+        ),
       ),
     );
     await tester.pump();

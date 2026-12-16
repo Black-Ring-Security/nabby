@@ -18,14 +18,24 @@ class Store extends ChangeNotifier {
   static const _secure = FlutterSecureStorage();
 
   /// Bump when the on-disk shape changes so [_load] can migrate old data.
-  static const _schemaVersion = 2;
+  /// v3: known hosts are grouped per host key type.
+  static const _schemaVersion = 3;
   static const _schemaKey = 'schemaVersion';
 
   final List<SshProfile> profiles = [];
   final List<StoredKey> keys = [];
 
-  /// `host:port` -> `type SHA256:fingerprint`
-  final Map<String, String> knownHosts = {};
+  /// `host:port` -> {normalized key type: `SHA256:fingerprint`}.
+  /// A server can offer several host keys (ed25519, rsa, ecdsa), so each type
+  /// is stored separately instead of one value that flips on algorithm changes.
+  final Map<String, Map<String, String>> knownHosts = {};
+
+  /// `rsa-sha2-256/512` and `ssh-rsa` all describe the same RSA host key.
+  static String normalizeHostKeyType(String type) =>
+      type.startsWith('rsa-sha2-') ? 'ssh-rsa' : type;
+
+  String? knownHostFor(String hostPort, String type) =>
+      knownHosts[hostPort]?[normalizeHostKeyType(type)];
 
   /// Serializes mutations so concurrent saves/deletes cannot interleave and
   /// resurrect entries or orphan secrets.
@@ -111,12 +121,28 @@ class Store extends ChangeNotifier {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) throw const FormatException('Not an object');
-      final valid = <String, String>{};
+      final valid = <String, Map<String, String>>{};
       for (final e in decoded.entries) {
-        if (e.key is! String || e.value is! String) {
-          throw const FormatException('Not a map of strings');
+        if (e.key is! String) continue;
+        final hostPort = e.key as String;
+        final value = e.value;
+        if (value is String) {
+          // v2 format: one "type SHA256:..." value per host.
+          final space = value.indexOf(' ');
+          if (space > 0) {
+            valid[hostPort] = {
+              normalizeHostKeyType(value.substring(0, space)): value.substring(space + 1),
+            };
+          }
+        } else if (value is Map) {
+          final types = <String, String>{};
+          value.forEach((t, fp) {
+            if (t is String && fp is String && fp.isNotEmpty) {
+              types[normalizeHostKeyType(t)] = fp;
+            }
+          });
+          if (types.isNotEmpty) valid[hostPort] = types;
         }
-        valid[e.key as String] = e.value as String;
       }
       knownHosts.addAll(valid);
     } catch (_) {
@@ -363,14 +389,20 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> setKnownHost(String hostPort, String value) {
-    knownHosts[hostPort] = value;
+  Future<void> setKnownHost(String hostPort, String type, String fingerprint) {
+    (knownHosts[hostPort] ??= {})[normalizeHostKeyType(type)] = fingerprint;
     notifyListeners();
     return _serialized(_writeKnownHosts);
   }
 
-  Future<void> removeKnownHost(String hostPort) {
-    knownHosts.remove(hostPort);
+  Future<void> removeKnownHost(String hostPort, {String? type}) {
+    if (type == null) {
+      knownHosts.remove(hostPort);
+    } else {
+      final entry = knownHosts[hostPort];
+      entry?.remove(normalizeHostKeyType(type));
+      if (entry != null && entry.isEmpty) knownHosts.remove(hostPort);
+    }
     notifyListeners();
     return _serialized(_writeKnownHosts);
   }

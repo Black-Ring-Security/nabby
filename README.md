@@ -35,21 +35,25 @@ downloaded once into Nabby app storage; SSH hosts stay separate.
 encrypted or not), keyboard-interactive (2FA / OTP). Generate Ed25519 keys on the phone.
 
 **Security**: passwords and keys encrypted with the Android Keystore. Host key verification
-with known hosts and a clear warning when a server key changes. No analytics, no network
-traffic except to your own servers.
+with known hosts (stored per host-key type) and a clear warning when a server key changes.
+Optional app lock with fingerprint, face or device PIN; sessions keep running while the app
+is locked. No analytics, no network traffic except to your own servers.
 
-**SFTP**: browse, upload, download/save, open with/share, built-in text editor,
-rename/move, chmod, new file/folder, recursive delete, hidden files, sorting.
+**SFTP**: opens as a workspace tab and remembers the last folder. Browse, upload,
+download/save, open with/share, built-in text editor, rename/move, chmod, new file/folder,
+recursive delete, hidden files, sorting.
 
 **Networking**: jump hosts (ProxyJump chains), local / remote / dynamic SOCKS5 port
 forwarding, keepalive, stays connected in the background with a "Disconnect all"
 notification and alerts when a session drops.
 
 **Look**: all 192 Tabby color schemes, per-host schemes, dark/light/system theme,
-accent colors, font size, cursor style.
+accent colors, font size, cursor style. English and Arabic UI (RTL), with a
+System / English / Arabic language setting.
 
 **Hosts**: groups, favorites, recent, color tags, quick connect (`user@host:port`),
-import from Tabby desktop (`~/.config/tabby/config.yaml`), JSON backup/restore.
+import from Tabby desktop (`~/.config/tabby/config.yaml`), JSON backup/restore
+(private keys optional, encrypted with your passphrase).
 
 ## Build from source
 

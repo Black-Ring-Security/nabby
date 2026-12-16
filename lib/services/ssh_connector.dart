@@ -95,8 +95,8 @@ class SshConnector {
             final value = '$type $fp';
             final cached = verifiedHostKeys[value];
             if (cached != null) return cached;
-            final known = store.knownHosts[hostPort];
-            if (known == value) return verifiedHostKeys[value] = true;
+            final known = store.knownHostFor(hostPort, type);
+            if (known == fp) return verifiedHostKeys[value] = true;
             final decision = await confirmHostKey(
               host: hostPort,
               type: type,
@@ -104,7 +104,7 @@ class SshConnector {
               previous: known,
             );
             if (decision == HostKeyDecision.acceptAndSave) {
-              store.setKnownHost(hostPort, value);
+              await store.setKnownHost(hostPort, type, fp);
             }
             if (decision == HostKeyDecision.reject) {
               log?.call('Host key rejected');

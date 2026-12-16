@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:xterm/xterm.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
 import '../services/color_schemes.dart';
 import '../services/session.dart';
@@ -107,6 +108,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _paste(InteractiveTerminalSession s) async {
+    final l10n = AppLocalizations.of(context);
     final warn = context.read<AppSettings>().warnOnMultilinePaste;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
@@ -114,9 +116,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (warn && text.contains('\n')) {
       final lines = text.split('\n').length;
       if (!await confirm(
-        'Paste multiple lines?',
-        'You are about to paste $lines lines. They may run as commands.',
-        ok: 'Paste',
+        l10n.pasteMultipleLinesTitle,
+        l10n.pasteMultipleLinesMessage(lines),
+        ok: l10n.paste,
       )) {
         return;
       }
@@ -127,14 +129,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   void _copy(InteractiveTerminalSession s) {
+    final l10n = AppLocalizations.of(context);
     final sel = s.controller.selection;
     if (sel == null) {
-      toast('Nothing selected. Long-press to select text.');
+      toast(l10n.nothingSelected);
       return;
     }
     Clipboard.setData(ClipboardData(text: s.terminal.buffer.getText(sel)));
     s.controller.clearSelection();
-    toast('Copied');
+    toast(l10n.copied);
   }
 
   void _selectAll(InteractiveTerminalSession s) {
@@ -172,13 +175,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _closeTab(SessionTab s) async {
+    final l10n = AppLocalizations.of(context);
     final mgr = context.read<SessionManager>();
     if (context.read<AppSettings>().confirmClose &&
         s.state == SessionState.connected) {
       if (!await confirm(
-        'Close tab',
-        'Disconnect from ${s.profile.displayName}?',
-        ok: 'Close',
+        l10n.closeTab,
+        l10n.disconnectFrom(s.profile.displayName),
+        ok: l10n.close,
       )) {
         return;
       }
@@ -193,6 +197,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _newTab() async {
+    final l10n = AppLocalizations.of(context);
     final store = context.read<Store>();
     final mgr = context.read<SessionManager>();
     final choice = await showModalBottomSheet<Object>(
@@ -204,29 +209,29 @@ class _TerminalScreenState extends State<TerminalScreen> {
         builder: (ctx, sc) => ListView(
           controller: sc,
           children: [
-            const ListTile(
+            ListTile(
               title: Text(
-                'Open new tab',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                l10n.openNewTab,
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
             ListTile(
               leading: const Icon(Icons.phonelink_setup),
-              title: const Text('Local Terminal'),
-              subtitle: const Text('Android shell · Termux-style'),
+              title: Text(l10n.localTerminal),
+              subtitle: Text(l10n.androidShellSubtitle),
               onTap: () => Navigator.pop(ctx, 'local'),
             ),
             ListTile(
               leading: const Icon(Icons.cloud_outlined),
-              title: const Text('Linux env'),
-              subtitle: const Text('Ubuntu · proot-distro login'),
+              title: Text(l10n.linuxEnv),
+              subtitle: Text(l10n.linuxEnvTabSubtitle),
               onTap: () => Navigator.pop(ctx, 'linux'),
             ),
             if (mgr.activeTerminal != null)
               ListTile(
                 leading: const Icon(Icons.copy_all),
                 title: Text(
-                  'Duplicate "${mgr.activeTerminal!.profile.displayName}"',
+                  l10n.duplicateTabNamed(mgr.activeTerminal!.profile.displayName),
                 ),
                 onTap: () => Navigator.pop(ctx, mgr.activeTerminal),
               ),
@@ -322,7 +327,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (active == null) {
       // All tabs were closed (e.g. "Disconnect all" from the notification).
       _schedulePop();
-      return const Scaffold(body: Center(child: Text('No open sessions')));
+      return Scaffold(
+        body: Center(
+          child: Text(AppLocalizations.of(context).noOpenSessions),
+        ),
+      );
     }
     final scheme = ColorSchemes.byName(
       active.profile.colorScheme ?? settings.colorScheme,
@@ -428,6 +437,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     InteractiveTerminalSession s, {
     required bool bottomSafeArea,
   }) {
+    final l10n = AppLocalizations.of(context);
     return ListenableBuilder(
       listenable: s.controller,
       builder: (_, _) {
@@ -443,17 +453,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
             child: Row(
               children: [
                 if (selecting)
-                  const Expanded(
+                  Expanded(
                     child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(
                         children: [
-                          Icon(Icons.text_fields, size: 16),
-                          SizedBox(width: 6),
+                          const Icon(Icons.text_fields, size: 16),
+                          const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              'Drag to select',
-                              style: TextStyle(fontSize: 12),
+                              l10n.dragToSelect,
+                              style: const TextStyle(fontSize: 12),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -465,19 +475,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   const Spacer(),
                 if (hasSelection)
                   IconButton(
-                    tooltip: 'Copy selection',
+                    tooltip: l10n.copySelection,
                     icon: const Icon(Icons.copy, size: 20),
                     onPressed: () => _copy(s),
                   ),
                 IconButton(
-                  tooltip: 'Select all',
+                  tooltip: l10n.selectAll,
                   icon: const Icon(Icons.select_all, size: 20),
                   onPressed: () => _selectAll(s),
                 ),
                 if (selecting)
                   TextButton(
                     onPressed: () => _toggleSelectMode(s, on: false),
-                    child: const Text('Done'),
+                    child: Text(l10n.done),
                   ),
               ],
             ),
@@ -492,12 +502,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
     onSelected: (v) {
       if (v == 'close') _closeTab(s);
     },
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: 'close', child: _MenuRow(Icons.close, 'Close tab')),
+    itemBuilder: (_) => [
+      PopupMenuItem(
+          value: 'close',
+          child: _MenuRow(Icons.close, AppLocalizations.of(context).closeTab)),
     ],
   );
 
   Widget _menu(InteractiveTerminalSession s) {
+    final l10n = AppLocalizations.of(context);
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_vert, size: 20),
       onSelected: (v) async {
@@ -539,62 +552,62 @@ class _TerminalScreenState extends State<TerminalScreen> {
       },
       itemBuilder: (_) => [
         if (s.supportsSftp)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'sftp',
-            child: _MenuRow(Icons.folder_open, 'SFTP files'),
+            child: _MenuRow(Icons.folder_open, l10n.sftpFiles),
           ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'paste',
-          child: _MenuRow(Icons.content_paste, 'Paste'),
+          child: _MenuRow(Icons.content_paste, l10n.paste),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'copy',
-          child: _MenuRow(Icons.copy, 'Copy selection'),
+          child: _MenuRow(Icons.copy, l10n.copySelection),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'select',
-          child: _MenuRow(Icons.text_fields, 'Select text'),
+          child: _MenuRow(Icons.text_fields, l10n.selectText),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'selectall',
-          child: _MenuRow(Icons.select_all, 'Select all'),
+          child: _MenuRow(Icons.select_all, l10n.selectAll),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'keyboard',
-          child: _MenuRow(Icons.keyboard, 'Show keyboard'),
+          child: _MenuRow(Icons.keyboard, l10n.showKeyboard),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'bigger',
-          child: _MenuRow(Icons.zoom_in, 'Bigger font'),
+          child: _MenuRow(Icons.zoom_in, l10n.biggerFont),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'smaller',
-          child: _MenuRow(Icons.zoom_out, 'Smaller font'),
+          child: _MenuRow(Icons.zoom_out, l10n.smallerFont),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'keys',
-          child: _MenuRow(Icons.keyboard_alt_outlined, 'Toggle extra keys'),
+          child: _MenuRow(Icons.keyboard_alt_outlined, l10n.toggleExtraKeys),
         ),
         if (s.supportsForwards && s.state == SessionState.connected)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'forward',
-            child: _MenuRow(Icons.swap_horiz, 'Add port forward'),
+            child: _MenuRow(Icons.swap_horiz, l10n.addPortForward),
           ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'clear',
-          child: _MenuRow(Icons.cleaning_services, 'Clear'),
+          child: _MenuRow(Icons.cleaning_services, l10n.clear),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'reconnect',
-          child: _MenuRow(Icons.refresh, 'Reconnect'),
+          child: _MenuRow(Icons.refresh, l10n.reconnect),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'duplicate',
-          child: _MenuRow(Icons.copy_all, 'Duplicate tab'),
+          child: _MenuRow(Icons.copy_all, l10n.duplicateTab),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'close',
-          child: _MenuRow(Icons.close, 'Close tab'),
+          child: _MenuRow(Icons.close, l10n.closeTab),
         ),
       ],
     );
@@ -687,6 +700,7 @@ class _TabStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     return Material(
       color: cs.surface,
@@ -695,7 +709,7 @@ class _TabStrip extends StatelessWidget {
         child: Row(
           children: [
             IconButton(
-              tooltip: 'Hosts',
+              tooltip: l10n.hosts,
               icon: const Icon(Icons.arrow_back, size: 20),
               onPressed: () => Navigator.maybePop(context),
             ),
@@ -756,11 +770,16 @@ class _TabStrip extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            InkWell(
-                              onTap: () => onClose(s),
-                              child: const Padding(
-                                padding: EdgeInsets.all(6),
-                                child: Icon(Icons.close, size: 14),
+                            Semantics(
+                              button: true,
+                              label: l10n.closeTab,
+                              child: InkWell(
+                                onTap: () => onClose(s),
+                                child: const SizedBox(
+                                  width: 40,
+                                  height: 40,
+                                  child: Icon(Icons.close, size: 14),
+                                ),
                               ),
                             ),
                           ],
@@ -772,7 +791,7 @@ class _TabStrip extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: 'New tab',
+              tooltip: l10n.newTab,
               icon: const Icon(Icons.add, size: 20),
               onPressed: onNew,
             ),

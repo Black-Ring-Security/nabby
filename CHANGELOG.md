@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+New features:
+
+- App lock: optional fingerprint / face / device PIN lock (Settings -> Security); the app is covered while sessions keep running
+- Languages: localized UI (flutter gen-l10n) with English and Arabic, a System / English / Arabic setting and RTL support
+- Encrypted key backup: Export backup can include private keys encrypted with a passphrase (PBKDF2-HMAC-SHA256 + AES-256-GCM); restore decrypts and merges
+- Known hosts are stored per host-key type (rsa-sha2-* normalized to ssh-rsa), with conflict handling on restore
+- Downloads stream into Download/Nabby on Android 10+ instead of asking every time
+
 Full defect sweep across the app (10 parallel code reviews) with fixes:
 
 - Terminal: focus/IME follows the active tab, no double pop when closing the last tab, selection mode for copying without the keyboard, latch/paste/pinch fixes, cancellable key repeat

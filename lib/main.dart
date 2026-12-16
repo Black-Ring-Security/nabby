@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'l10n/app_localizations.dart';
+import 'services/app_lock.dart';
 import 'services/color_schemes.dart';
 import 'services/keepalive.dart';
 import 'services/session.dart';
@@ -26,6 +28,7 @@ Future<void> main() async {
   final settings = AppSettings(prefs);
   final store = Store(prefs);
   final sessions = SessionManager(store, settings);
+  final appLock = AppLock(prefs);
 
   void syncKeepAlive() {
     final connected = sessions.connectedCount;
@@ -45,10 +48,14 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: settings),
       ChangeNotifierProvider.value(value: store),
       ChangeNotifierProvider.value(value: sessions),
+      ChangeNotifierProvider.value(value: appLock),
     ],
     child: const NabbyApp(),
   ));
-  WidgetsBinding.instance.addPostFrameCallback((_) => Updates.check());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    appLock.refreshSupport();
+    Updates.check();
+  });
 }
 
 class NabbyApp extends StatefulWidget {
@@ -116,13 +123,17 @@ class _NabbyAppState extends State<NabbyApp> with WidgetsBindingObserver {
     final s = context.watch<AppSettings>();
     final accent = Color(s.accentColor);
     return MaterialApp(
-      title: 'Nabby',
+      onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
+      locale: s.locale == 'system' ? null : Locale(s.locale),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       themeMode: s.themeMode,
       theme: NabbyApp._theme(Brightness.light, accent),
       darkTheme: NabbyApp._theme(Brightness.dark, accent),
+      builder: (context, child) => LockGate(child: child ?? const SizedBox.shrink()),
       home: const HomeScreen(),
     );
   }

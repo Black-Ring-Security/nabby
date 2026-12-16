@@ -37,6 +37,9 @@ class AppSettings extends ChangeNotifier {
   bool confirmClose = true;
   int accentColor = 0xFF4E9AF1;
 
+  /// 'system' follows the device language; otherwise an ISO language code.
+  String locale = 'system';
+
   TerminalCursorType get cursorType => switch (cursor) {
         'underline' => TerminalCursorType.underline,
         'bar' => TerminalCursorType.verticalBar,
@@ -90,6 +93,8 @@ class AppSettings extends ChangeNotifier {
       final n = accent.round();
       if (n >= 0 && n <= 0xFFFFFFFF) accentColor = n;
     }
+    final loc = j['locale'];
+    if (loc is String && loc.isNotEmpty) locale = loc;
   }
 
   Map<String, dynamic> toJson() => {
@@ -106,6 +111,7 @@ class AppSettings extends ChangeNotifier {
         'backgroundService': backgroundService,
         'confirmClose': confirmClose,
         'accentColor': accentColor,
+        'locale': locale,
       };
 
   /// Applies settings from a backup file and persists them.

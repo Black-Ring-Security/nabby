@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
 import '../services/downloads.dart';
 import '../services/session.dart';
@@ -139,6 +140,7 @@ class _SftpScreenState extends State<SftpScreen> {
 
   Future<void> _connect() async {
     if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
     final store = context.read<Store>();
     setState(() {
       _loading = true;
@@ -196,7 +198,7 @@ class _SftpScreenState extends State<SftpScreen> {
         widget.session?.updateState(SessionState.failed);
         setState(() {
           _loading = false;
-          _error = 'Connected, but cannot list $start';
+          _error = l10n.cannotListPath(start);
         });
       }
     } catch (e) {
@@ -218,12 +220,13 @@ class _SftpScreenState extends State<SftpScreen> {
     _clientDoneSub?.cancel();
     _clientDoneSub = null;
     if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _loading = false;
       _sftp = null;
       _error = error == null
-          ? 'Connection lost'
-          : 'Connection lost: ${_msg(error)}';
+          ? l10n.connectionLost
+          : l10n.connectionLostWithError(_msg(error));
     });
     widget.session?.updateState(
       error == null ? SessionState.disconnected : SessionState.failed,
@@ -266,7 +269,7 @@ class _SftpScreenState extends State<SftpScreen> {
     } catch (e) {
       if (!mounted || generation != _openGeneration) return false;
       setState(() => _loading = false);
-      toast('Cannot open $path: ${_msg(e)}');
+      toast(AppLocalizations.of(context).cannotOpenPath(path, _msg(e)));
       return false;
     }
   }
@@ -398,6 +401,7 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Future<void> _download(SftpName e, String dir) async {
+    final l10n = AppLocalizations.of(context);
     final remotePath = joinPath(dir, e.filename);
     File? temp;
     try {
@@ -406,7 +410,7 @@ class _SftpScreenState extends State<SftpScreen> {
       // This streams the file, so big downloads never sit in memory.
       final saved = await DownloadsSaver.save(temp.path, e.filename);
       if (saved != null) {
-        toast('Saved to $saved');
+        toast(l10n.savedTo(saved));
         return;
       }
       // Old Android (or non-Android): ask for a location first. The empty
@@ -427,40 +431,39 @@ class _SftpScreenState extends State<SftpScreen> {
         savedTo = null;
       }
       if (savedTo != null) {
-        toast('Saved to $savedTo');
+        toast(l10n.savedTo(savedTo));
         return;
       }
       final size = await temp.length();
       if (size > 50 * 1024 * 1024) {
-        toast(
-          'Large file (${formatSize(size)}): loading it into memory to save',
-        );
+        toast(l10n.largeFileWarning(formatSize(size)));
       }
       final bytes = await temp.readAsBytes();
       if (uri.scheme == 'file') {
         await File(uri.toFilePath()).writeAsBytes(bytes, flush: true);
-        toast('Saved ${e.filename}');
+        toast(l10n.savedFile(e.filename));
       } else {
         final fallback = await FilePicker.saveFile(
           fileName: e.filename,
           bytes: bytes,
         );
-        if (fallback != null) toast('Saved ${e.filename}');
+        if (fallback != null) toast(l10n.savedFile(e.filename));
       }
     } catch (err) {
-      toast('Download failed: ${_msg(err)}');
+      toast(l10n.downloadFailed(_msg(err)));
     } finally {
       if (temp != null) await _cleanupTemp(temp);
     }
   }
 
   Future<void> _share(SftpName e, String dir) async {
+    final l10n = AppLocalizations.of(context);
     File? f;
     try {
       f = await _downloadToTemp(e, joinPath(dir, e.filename));
       await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
     } catch (err) {
-      toast('Failed: ${_msg(err)}');
+      toast(l10n.failedWithError(_msg(err)));
     } finally {
       // share_plus already copied the file to its own cache.
       if (f != null) await _cleanupTemp(f);
@@ -468,6 +471,7 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Future<void> _edit(SftpName e, String dir) async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     final path = joinPath(dir, e.filename);
@@ -482,16 +486,16 @@ class _SftpScreenState extends State<SftpScreen> {
         size = e.attr.size;
       }
       if (size == null) {
-        toast('Cannot edit: unknown file size');
+        toast(l10n.cannotEditUnknownSize);
         return;
       }
       if (size > 2 * 1024 * 1024) {
-        toast('File too large to edit here (max 2 MB)');
+        toast(l10n.fileTooLargeToEdit);
         return;
       }
       bytes = await f.readBytes();
     } catch (err) {
-      toast('Cannot open file: ${_msg(err)}');
+      toast(l10n.cannotOpenFile(_msg(err)));
       return;
     } finally {
       try {
@@ -499,7 +503,7 @@ class _SftpScreenState extends State<SftpScreen> {
       } catch (_) {}
     }
     if (bytes.contains(0)) {
-      toast('Not a text file (contains binary data)');
+      toast(l10n.notTextFileBinary);
       return;
     }
     final String text;
@@ -507,7 +511,7 @@ class _SftpScreenState extends State<SftpScreen> {
       // Strict: a lossy decode would corrupt the file on the next save.
       text = utf8.decode(bytes);
     } on FormatException {
-      toast('Not a text file (invalid UTF-8)');
+      toast(l10n.notTextFileUtf8);
       return;
     }
     if (!mounted) return;
@@ -574,6 +578,7 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Future<void> _upload() async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     // Snapshot: navigating while the picker or a transfer runs must not
@@ -594,9 +599,9 @@ class _SftpScreenState extends State<SftpScreen> {
           } catch (_) {}
           if (exists) {
             if (!await confirm(
-              'Overwrite',
-              '"${f.name}" already exists. Replace it?',
-              ok: 'Replace',
+              l10n.overwriteTitle,
+              l10n.fileExistsReplace(f.name),
+              ok: l10n.replace,
               destructive: true,
             )) {
               continue;
@@ -625,7 +630,7 @@ class _SftpScreenState extends State<SftpScreen> {
           t.finish();
         } catch (err) {
           t?.finish(_msg(err));
-          toast('Upload of ${f.name} failed: ${_msg(err)}');
+          toast(l10n.uploadFailed(f.name, _msg(err)));
         }
       }
     } finally {
@@ -644,24 +649,26 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Future<void> _mkdir() async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     final dir = _path;
-    final name = await promptText('New folder', label: 'Name', ok: 'Create');
+    final name = await promptText(l10n.newFolder, label: l10n.name, ok: l10n.create);
     if (name == null || name.trim().isEmpty) return;
     try {
       await sftp.mkdir(_resolvePath(dir, name));
       if (mounted) await _refresh();
     } catch (e) {
-      toast('Failed: ${_msg(e)}');
+      toast(l10n.failedWithError(_msg(e)));
     }
   }
 
   Future<void> _newFile() async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     final dir = _path;
-    final name = await promptText('New file', label: 'Name', ok: 'Create');
+    final name = await promptText(l10n.newFile, label: l10n.name, ok: l10n.create);
     if (name == null || name.trim().isEmpty) return;
     SftpFile? f;
     var created = false;
@@ -675,7 +682,7 @@ class _SftpScreenState extends State<SftpScreen> {
       );
       created = true;
     } catch (e) {
-      toast('Failed: ${_msg(e)}');
+      toast(l10n.failedWithError(_msg(e)));
     } finally {
       try {
         await f?.close();
@@ -685,10 +692,11 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Future<void> _rename(SftpName e, String dir) async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     final source = joinPath(dir, e.filename);
-    final name = await promptText('Rename', initial: e.filename, ok: 'Rename');
+    final name = await promptText(l10n.rename, initial: e.filename, ok: l10n.rename);
     if (name == null || name.trim().isEmpty) return;
     final target = _resolvePath(dir, name);
     if (target == source) return;
@@ -700,9 +708,9 @@ class _SftpScreenState extends State<SftpScreen> {
       } catch (_) {}
       if (exists &&
           !await confirm(
-            'Replace',
-            '"$target" already exists. Replace it?',
-            ok: 'Replace',
+            l10n.replace,
+            l10n.fileExistsReplace(target),
+            ok: l10n.replace,
             destructive: true,
           )) {
         return;
@@ -710,11 +718,12 @@ class _SftpScreenState extends State<SftpScreen> {
       await sftp.rename(source, target);
       if (mounted) await _refresh();
     } catch (err) {
-      toast('Failed: ${_msg(err)}');
+      toast(l10n.failedWithError(_msg(err)));
     }
   }
 
   Future<void> _chmod(SftpName e, String dir) async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     final full = joinPath(dir, e.filename);
@@ -723,14 +732,14 @@ class _SftpScreenState extends State<SftpScreen> {
     // the prefilled value unchanged does not silently strip them.
     final current = mode & 0xFFF;
     final v = await promptText(
-      'Permissions (octal)',
+      l10n.permissionsOctal,
       initial: current.toRadixString(8).padLeft(4, '0'),
-      ok: 'Apply',
+      ok: l10n.apply,
     );
     if (v == null) return;
     final n = int.tryParse(v.trim(), radix: 8);
     if (n == null || n < 0 || n > 0xFFF) {
-      toast('Invalid mode');
+      toast(l10n.invalidMode);
       return;
     }
     try {
@@ -741,7 +750,7 @@ class _SftpScreenState extends State<SftpScreen> {
       );
       if (mounted) await _refresh();
     } catch (err) {
-      toast('Failed: ${_msg(err)}');
+      toast(l10n.failedWithError(_msg(err)));
     }
   }
 
@@ -750,8 +759,9 @@ class _SftpScreenState extends State<SftpScreen> {
     String path, [
     int depth = 0,
   ]) async {
+    final l10n = AppLocalizations.of(context);
     if (depth > 128) {
-      if (mounted) toast('Folder nested too deep: $path');
+      if (mounted) toast(l10n.folderTooDeep(path));
       return false;
     }
     var ok = true;
@@ -759,7 +769,7 @@ class _SftpScreenState extends State<SftpScreen> {
     try {
       items = await sftp.listdir(path);
     } catch (e) {
-      if (mounted) toast('Cannot list $path: ${_msg(e)}');
+      if (mounted) toast(l10n.cannotListWithError(path, _msg(e)));
       return false;
     }
     for (final i in items) {
@@ -773,7 +783,7 @@ class _SftpScreenState extends State<SftpScreen> {
           await sftp.remove(p);
         } catch (e) {
           ok = false;
-          if (mounted) toast('Cannot delete $p: ${_msg(e)}');
+          if (mounted) toast(l10n.cannotDeleteWithError(p, _msg(e)));
         }
       }
     }
@@ -781,25 +791,28 @@ class _SftpScreenState extends State<SftpScreen> {
       await sftp.rmdir(path);
     } catch (e) {
       ok = false;
-      if (mounted) toast('Cannot delete $path: ${_msg(e)}');
+      if (mounted) toast(l10n.cannotDeleteWithError(path, _msg(e)));
     }
     return ok;
   }
 
   Future<void> _delete(SftpName e, String dir) async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     final p = joinPath(dir, e.filename);
     final isDir = e.attr.isDirectory;
     final kind = e.attr.isSymbolicLink
-        ? 'link'
+        ? l10n.kindLink
         : isDir
-        ? 'folder'
-        : 'file';
+        ? l10n.kindFolder
+        : l10n.kindFile;
     if (!await confirm(
-      'Delete',
-      'Delete $kind "${e.filename}"${isDir ? ' and everything inside it' : ''}?',
-      ok: 'Delete',
+      l10n.delete,
+      isDir
+          ? l10n.deleteFolderConfirm(e.filename)
+          : l10n.deleteFileConfirm(kind, e.filename),
+      ok: l10n.delete,
       destructive: true,
     )) {
       return;
@@ -808,17 +821,18 @@ class _SftpScreenState extends State<SftpScreen> {
     try {
       if (isDir) {
         final ok = await _deleteRecursive(sftp, p);
-        if (!ok && mounted) toast('Some items could not be deleted');
+        if (!ok && mounted) toast(l10n.someItemsNotDeleted);
       } else {
         await sftp.remove(p);
       }
       if (mounted) await _refresh();
     } catch (err) {
-      toast('Failed: ${_msg(err)}');
+      toast(l10n.failedWithError(_msg(err)));
     }
   }
 
   Future<void> _fileActions(SftpName e, String dir) async {
+    final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
     final full = joinPath(dir, e.filename);
@@ -856,7 +870,7 @@ class _SftpScreenState extends State<SftpScreen> {
               if (!isDir && isRegular) ...[
                 ListTile(
                   leading: const Icon(Icons.edit_note),
-                  title: const Text('Edit'),
+                  title: Text(l10n.edit),
                   onTap: () {
                     Navigator.pop(ctx);
                     _edit(e, dir);
@@ -864,7 +878,7 @@ class _SftpScreenState extends State<SftpScreen> {
                 ),
                 ListTile(
                   leading: const Icon(Icons.download),
-                  title: const Text('Download to Download/Nabby'),
+                  title: Text(l10n.downloadToNabby),
                   onTap: () {
                     Navigator.pop(ctx);
                     _download(e, dir);
@@ -872,7 +886,7 @@ class _SftpScreenState extends State<SftpScreen> {
                 ),
                 ListTile(
                   leading: const Icon(Icons.open_in_new),
-                  title: const Text('Open with / share'),
+                  title: Text(l10n.openWithShare),
                   onTap: () {
                     Navigator.pop(ctx);
                     _share(e, dir);
@@ -881,7 +895,7 @@ class _SftpScreenState extends State<SftpScreen> {
               ],
               ListTile(
                 leading: const Icon(Icons.drive_file_rename_outline),
-                title: const Text('Rename / move'),
+                title: Text(l10n.renameMove),
                 onTap: () {
                   Navigator.pop(ctx);
                   _rename(e, dir);
@@ -889,7 +903,7 @@ class _SftpScreenState extends State<SftpScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.lock_outline),
-                title: const Text('Permissions'),
+                title: Text(l10n.permissions),
                 onTap: () {
                   Navigator.pop(ctx);
                   _chmod(e, dir);
@@ -897,11 +911,11 @@ class _SftpScreenState extends State<SftpScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.copy),
-                title: const Text('Copy path'),
+                title: Text(l10n.copyPath),
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: full));
                   Navigator.pop(ctx);
-                  toast('Path copied');
+                  toast(l10n.pathCopied);
                 },
               ),
               ListTile(
@@ -909,9 +923,9 @@ class _SftpScreenState extends State<SftpScreen> {
                   Icons.delete_outline,
                   color: Colors.redAccent,
                 ),
-                title: const Text(
-                  'Delete',
-                  style: TextStyle(color: Colors.redAccent),
+                title: Text(
+                  l10n.delete,
+                  style: const TextStyle(color: Colors.redAccent),
                 ),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -926,6 +940,7 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Widget _breadcrumbs() {
+    final l10n = AppLocalizations.of(context);
     final parts = _path.split('/').where((p) => p.isNotEmpty).toList();
     final crumbs = <Widget>[_crumb('/', '/')];
     var acc = '';
@@ -940,7 +955,7 @@ class _SftpScreenState extends State<SftpScreen> {
         children: [
           if (_path != '/' && _sftp != null)
             IconButton(
-              tooltip: 'Up one folder',
+              tooltip: l10n.upOneFolder,
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.arrow_upward, size: 18),
               onPressed: () => _open(parentPath(_path)),
@@ -992,7 +1007,7 @@ class _SftpScreenState extends State<SftpScreen> {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          tooltip: 'Close SFTP',
+          tooltip: AppLocalizations.of(context).closeSftp,
           icon: const Icon(Icons.close),
           onPressed: () => Navigator.pop(context),
         ),
@@ -1050,91 +1065,95 @@ class _SftpScreenState extends State<SftpScreen> {
     );
   }
 
-  List<Widget> _toolbarActions(BuildContext context) => [
-    IconButton(
-      tooltip: 'Home',
-      icon: const Icon(Icons.home_outlined),
-      onPressed: _sftp == null ? null : () => _open(_home),
-    ),
-    IconButton(
-      tooltip: 'Go to path',
-      icon: const Icon(Icons.drive_folder_upload_outlined),
-      onPressed: _sftp == null
-          ? null
-          : () async {
-              final p = await promptText(
-                'Go to path',
-                initial: _path,
-                ok: 'Go',
-              );
-              if (p == null || p.trim().isEmpty) return;
-              final sftp = _sftp;
-              if (sftp == null) return;
-              final input = p.trim();
-              try {
-                // Normalize relative input so breadcrumbs and ".." stay sane.
-                await _open(await sftp.absolute(input));
-              } catch (e) {
-                toast('Cannot open $input: ${_msg(e)}');
-              }
-            },
-    ),
-    PopupMenuButton<String>(
-      onSelected: (v) {
-        switch (v) {
-          case 'hidden':
-            setState(() => _showHidden = !_showHidden);
-          case 'name':
-            setState(() => _sort = _Sort.name);
-          case 'size':
-            setState(() => _sort = _Sort.size);
-          case 'date':
-            setState(() => _sort = _Sort.date);
-          case 'newfile':
-            _newFile();
-          case 'copy':
-            Clipboard.setData(ClipboardData(text: _path));
-            toast('Path copied');
-        }
-      },
-      itemBuilder: (_) => [
-        CheckedPopupMenuItem(
-          value: 'hidden',
-          checked: _showHidden,
-          child: const Text('Show hidden files'),
-        ),
-        const PopupMenuDivider(),
-        CheckedPopupMenuItem(
-          value: 'name',
-          checked: _sort == _Sort.name,
-          child: const Text('Sort by name'),
-        ),
-        CheckedPopupMenuItem(
-          value: 'size',
-          checked: _sort == _Sort.size,
-          child: const Text('Sort by size'),
-        ),
-        CheckedPopupMenuItem(
-          value: 'date',
-          checked: _sort == _Sort.date,
-          child: const Text('Sort by date'),
-        ),
-        const PopupMenuDivider(),
-        if (_sftp != null)
-          const PopupMenuItem(value: 'newfile', child: Text('New file')),
-        const PopupMenuItem(value: 'copy', child: Text('Copy current path')),
-      ],
-    ),
-  ];
+  List<Widget> _toolbarActions(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return [
+      IconButton(
+        tooltip: l10n.home,
+        icon: const Icon(Icons.home_outlined),
+        onPressed: _sftp == null ? null : () => _open(_home),
+      ),
+      IconButton(
+        tooltip: l10n.goToPath,
+        icon: const Icon(Icons.drive_folder_upload_outlined),
+        onPressed: _sftp == null
+            ? null
+            : () async {
+                final p = await promptText(
+                  l10n.goToPath,
+                  initial: _path,
+                  ok: l10n.go,
+                );
+                if (p == null || p.trim().isEmpty) return;
+                final sftp = _sftp;
+                if (sftp == null) return;
+                final input = p.trim();
+                try {
+                  // Normalize relative input so breadcrumbs and ".." stay sane.
+                  await _open(await sftp.absolute(input));
+                } catch (e) {
+                  toast(l10n.cannotOpenPath(input, _msg(e)));
+                }
+              },
+      ),
+      PopupMenuButton<String>(
+        onSelected: (v) {
+          switch (v) {
+            case 'hidden':
+              setState(() => _showHidden = !_showHidden);
+            case 'name':
+              setState(() => _sort = _Sort.name);
+            case 'size':
+              setState(() => _sort = _Sort.size);
+            case 'date':
+              setState(() => _sort = _Sort.date);
+            case 'newfile':
+              _newFile();
+            case 'copy':
+              Clipboard.setData(ClipboardData(text: _path));
+              toast(l10n.pathCopied);
+          }
+        },
+        itemBuilder: (_) => [
+          CheckedPopupMenuItem(
+            value: 'hidden',
+            checked: _showHidden,
+            child: Text(l10n.showHiddenFiles),
+          ),
+          const PopupMenuDivider(),
+          CheckedPopupMenuItem(
+            value: 'name',
+            checked: _sort == _Sort.name,
+            child: Text(l10n.sortByName),
+          ),
+          CheckedPopupMenuItem(
+            value: 'size',
+            checked: _sort == _Sort.size,
+            child: Text(l10n.sortBySize),
+          ),
+          CheckedPopupMenuItem(
+            value: 'date',
+            checked: _sort == _Sort.date,
+            child: Text(l10n.sortByDate),
+          ),
+          const PopupMenuDivider(),
+          if (_sftp != null)
+            PopupMenuItem(value: 'newfile', child: Text(l10n.newFile)),
+          PopupMenuItem(value: 'copy', child: Text(l10n.copyCurrentPath)),
+        ],
+      ),
+    ];
+  }
 
   Widget _fabColumn() {
+    final l10n = AppLocalizations.of(context);
     final tag = widget.session?.hashCode ?? identityHashCode(this);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         FloatingActionButton.small(
           heroTag: 'mkdir-$tag',
-          tooltip: 'New folder',
+          tooltip: l10n.newFolder,
           onPressed: _sftp == null ? null : _mkdir,
           child: const Icon(Icons.create_new_folder_outlined),
         ),
@@ -1143,13 +1162,14 @@ class _SftpScreenState extends State<SftpScreen> {
           heroTag: 'upload-$tag',
           onPressed: _sftp == null ? null : _upload,
           icon: const Icon(Icons.upload),
-          label: const Text('Upload'),
+          label: Text(l10n.upload),
         ),
       ],
     );
   }
 
   Widget _body(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final visible = _visible;
     return Column(
       children: [
@@ -1202,7 +1222,7 @@ class _SftpScreenState extends State<SftpScreen> {
                         const SizedBox(height: 12),
                         FilledButton(
                           onPressed: _connect,
-                          child: const Text('Retry'),
+                          child: Text(l10n.retry),
                         ),
                       ],
                     ),
@@ -1256,6 +1276,7 @@ class _SftpScreenState extends State<SftpScreen> {
                         onTap: () => _tap(e),
                         onLongPress: () => _fileActions(e, _path),
                         trailing: IconButton(
+                          tooltip: MaterialLocalizations.of(context).showMenuTooltip,
                           icon: const Icon(Icons.more_vert),
                           onPressed: () => _fileActions(e, _path),
                         ),
@@ -1342,6 +1363,7 @@ class _TextEditorState extends State<_TextEditor> {
   }
 
   Future<void> _save() async {
+    final l10n = AppLocalizations.of(context);
     final snapshot = _c.text;
     setState(() => _saving = true);
     try {
@@ -1353,9 +1375,9 @@ class _TextEditorState extends State<_TextEditor> {
           if (_c.text == snapshot) _dirty = false;
         });
       }
-      toast('Saved');
+      toast(l10n.saved);
     } catch (e) {
-      toast('Save failed: $e');
+      toast(l10n.saveFailed('$e'));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1363,14 +1385,15 @@ class _TextEditorState extends State<_TextEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         if (await confirm(
-          'Discard changes?',
-          'You have unsaved changes.',
-          ok: 'Discard',
+          l10n.discardChangesTitle,
+          l10n.discardChangesMessage,
+          ok: l10n.discard,
           destructive: true,
         )) {
           _dirty = false;
@@ -1385,7 +1408,7 @@ class _TextEditorState extends State<_TextEditor> {
           title: Text(widget.title + (_dirty ? ' •' : '')),
           actions: [
             IconButton(
-              tooltip: 'Save',
+              tooltip: l10n.save,
               onPressed: _saving ? null : _save,
               icon: _saving
                   ? const SizedBox(

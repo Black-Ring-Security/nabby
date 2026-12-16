@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
 import '../services/session.dart';
 import '../services/store.dart';
@@ -62,12 +63,15 @@ class _HomeScreenState extends State<HomeScreen> {
       text.startsWith('[') ||
       RegExp(r':\d+$').hasMatch(text);
 
-  String _sectionLabel(String key) => switch (key) {
-        '@favorites' => '★ Favorites',
-        '@recent' => 'Recent',
-        '@ungrouped' => 'Ungrouped',
-        _ => key.startsWith('g:') ? key.substring(2) : key,
-      };
+  String _sectionLabel(String key) {
+    final l10n = AppLocalizations.of(context);
+    return switch (key) {
+      '@favorites' => '★ ${l10n.favorites}',
+      '@recent' => l10n.recent,
+      '@ungrouped' => l10n.ungrouped,
+      _ => key.startsWith('g:') ? key.substring(2) : key,
+    };
+  }
 
   /// Pushes a route once; double taps while a screen is opening are ignored.
   Future<void> _push(Widget screen) async {
@@ -97,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _push(ProfileEditScreen(profile: p));
 
   Future<void> _quickConnect() async {
+    final l10n = AppLocalizations.of(context);
     final text = _search.text.trim();
     if (text.isEmpty) return;
     final store = context.read<Store>();
@@ -123,7 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final parsed = SshProfile.parseQuick(text);
     if (parsed == null) {
-      toast('Invalid address. Use user@host:port');
+      toast(l10n.invalidAddress);
       return;
     }
     if (_quickBusy) return;
@@ -142,7 +147,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       _connect(target);
     } catch (e) {
-      toast('Quick connect failed: $e');
+      toast(l10n.quickConnectFailed('$e'));
     } finally {
       _quickBusy = false;
     }
@@ -176,6 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final store = context.watch<Store>();
     final sessions = context.watch<SessionManager>();
     final q = _search.text.trim().toLowerCase();
@@ -223,9 +229,9 @@ class _HomeScreenState extends State<HomeScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Nabby',
-                  style: TextStyle(fontWeight: FontWeight.w600),
+                Text(
+                  l10n.appName,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 Text(
                   'Edit BY Black Ring Security',
@@ -241,12 +247,12 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'SSH keys',
+            tooltip: l10n.sshKeys,
             icon: const Icon(Icons.vpn_key_outlined),
             onPressed: () => _push(const KeysScreen()),
           ),
           IconButton(
-            tooltip: 'Settings',
+            tooltip: l10n.settings,
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => _push(const SettingsScreen()),
           ),
@@ -255,7 +261,7 @@ class _HomeScreenState extends State<HomeScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _edit(),
         icon: const Icon(Icons.add),
-        label: const Text('New host'),
+        label: Text(AppLocalizations.of(context).newHost),
       ),
       body: Column(
         children: [
@@ -270,7 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onSubmitted: (_) => _quickConnect(),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: 'Search hosts or quick connect user@host:port',
+                hintText: AppLocalizations.of(context).homeSearchHint,
                 suffixIcon: q.isEmpty
                     ? null
                     : Row(
@@ -278,11 +284,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           if (looksLikeQuick)
                             IconButton(
-                              tooltip: 'Quick connect',
+                              tooltip: l10n.quickConnect,
                               icon: const Icon(Icons.bolt),
                               onPressed: _quickConnect,
                             ),
                           IconButton(
+                            tooltip: l10n.clear,
                             icon: const Icon(Icons.close),
                             onPressed: () => setState(_search.clear),
                           ),
@@ -299,7 +306,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _openLocalShell,
                     icon: const Icon(Icons.phonelink_setup, size: 18),
-                    label: const Text('Local Terminal'),
+                    label: Text(l10n.localTerminal),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -307,7 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: FilledButton.tonalIcon(
                     onPressed: _openLinuxEnv,
                     icon: const Icon(Icons.cloud_outlined, size: 18),
-                    label: const Text('Linux env'),
+                    label: Text(l10n.linuxEnv),
                   ),
                 ),
               ],
@@ -321,10 +328,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: ListTile(
                   leading: const Icon(Icons.tab),
                   title: Text(
-                    '${sessions.sessions.length} open tab'
-                    '${sessions.sessions.length == 1 ? '' : 's'}',
+                    AppLocalizations.of(context)
+                        .openTabs(sessions.sessions.length),
                   ),
-                  subtitle: Text('${sessions.connectedCount} connected'),
+                  subtitle: Text(
+                    AppLocalizations.of(context)
+                        .connectedCount(sessions.connectedCount),
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _push(const TerminalScreen()),
                 ),
@@ -338,7 +348,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(32),
                           child: Text(
-                            'No hosts match "${_search.text.trim()}"',
+                            l10n.noHostsMatch(_search.text.trim()),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.outline,
@@ -427,11 +437,13 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Theme.of(context).colorScheme.outline,
           ),
           const SizedBox(height: 16),
-          Text('No hosts yet', style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            AppLocalizations.of(context).noHosts,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const SizedBox(height: 8),
-          const Text(
-            'Add a host, type user@host above to quick connect,\n'
-            'open Local Terminal / Linux env, or import Tabby from Settings.',
+          Text(
+            AppLocalizations.of(context).noHostsHelp,
             textAlign: TextAlign.center,
           ),
         ],
@@ -456,6 +468,7 @@ class _ProfileTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.read<Store>();
+    final l10n = AppLocalizations.of(context);
     final color = Color(
       profile.color ?? Theme.of(context).colorScheme.primary.toARGB32(),
     );
@@ -508,9 +521,9 @@ class _ProfileTile extends StatelessWidget {
                   Text(
                     [
                       profile.address,
-                      if (jump != null) 'via ${jump.displayName}',
+                      if (jump != null) l10n.viaHost(jump.displayName),
                       if (profile.forwards.isNotEmpty)
-                        '${profile.forwards.length} fwd',
+                        l10n.forwardCount(profile.forwards.length),
                     ].join(' · '),
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -522,7 +535,7 @@ class _ProfileTile extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: 'SFTP',
+              tooltip: l10n.openSftp,
               icon: const Icon(Icons.folder_open_outlined),
               onPressed: onSftp,
             ),
@@ -543,15 +556,15 @@ class _ProfileTile extends StatelessWidget {
                     final dup = SshProfile.fromJson({
                       ...c.toJson(),
                       'id': null,
-                      'name': '${profile.displayName} (copy)',
+                      'name': l10n.hostCopyName(profile.displayName),
                       'lastUsed': null,
                     });
                     await store.saveProfile(dup);
                   case 'delete':
                     if (await confirm(
-                      'Delete host',
-                      'Delete "${profile.displayName}"?',
-                      ok: 'Delete',
+                      l10n.deleteHostTitle,
+                      l10n.deleteHostConfirm(profile.displayName),
+                      ok: l10n.delete,
                       destructive: true,
                     )) {
                       await store.deleteProfile(profile);
@@ -559,17 +572,17 @@ class _ProfileTile extends StatelessWidget {
                 }
               },
               itemBuilder: (_) => [
-                const PopupMenuItem(value: 'connect', child: Text('Connect')),
-                const PopupMenuItem(value: 'sftp', child: Text('Open SFTP')),
-                const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                PopupMenuItem(value: 'connect', child: Text(l10n.connect)),
+                PopupMenuItem(value: 'sftp', child: Text(l10n.openSftp)),
+                PopupMenuItem(value: 'edit', child: Text(l10n.edit)),
                 PopupMenuItem(
                   value: 'fav',
                   child: Text(
-                    profile.isFavorite ? 'Remove favorite' : 'Add to favorites',
+                    profile.isFavorite ? l10n.removeFavorite : l10n.addFavorite,
                   ),
                 ),
-                const PopupMenuItem(value: 'dup', child: Text('Duplicate')),
-                const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                PopupMenuItem(value: 'dup', child: Text(l10n.duplicate)),
+                PopupMenuItem(value: 'delete', child: Text(l10n.delete)),
               ],
             ),
           ],

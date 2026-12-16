@@ -6,7 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
+import '../services/app_lock.dart';
+import '../services/backup_keys.dart';
 import '../services/color_schemes.dart';
 import '../services/settings.dart';
 import '../services/store.dart';
@@ -32,6 +35,7 @@ class SettingsScreen extends StatelessWidget {
       );
 
   Future<void> _importTabby(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
     final store = context.read<Store>();
     final f = await FilePicker.pickFile();
     if (f == null) return;
@@ -39,7 +43,7 @@ class SettingsScreen extends StatelessWidget {
       final text = utf8.decode(await f.readAsBytes(), allowMalformed: true);
       final profiles = TabbyImport.parse(text);
       if (profiles.isEmpty) {
-        toast('No SSH profiles found in that file');
+        toast(l10n.noSshProfilesFound);
         return;
       }
       var added = 0;
@@ -51,26 +55,49 @@ class SettingsScreen extends StatelessWidget {
         added++;
       }
       toast([
-        'Imported $added SSH profile${added == 1 ? '' : 's'} from Tabby.',
-        'Passwords and keys must be added again.',
+        l10n.importedProfiles(added),
+        l10n.passwordsAndKeysAgain,
         ...TabbyImport.lastWarnings,
       ].join(' '));
     } catch (e) {
-      toast('Import failed: $e');
+      toast(l10n.importFailed('$e'));
     }
   }
 
   Future<void> _export(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
     final store = context.read<Store>();
     final settings = context.read<AppSettings>();
-    final data = {
+    final options = await _askExportOptions(context);
+    if (options == null) return;
+    final data = <String, dynamic>{
       'app': 'nabby',
       'version': 1,
       'profiles': store.profiles.map((p) => p.toJson()).toList(),
-      'knownHosts': store.knownHosts,
+      // Flat map for older app versions, grouped map for the current model.
+      'knownHosts': {
+        for (final e in store.knownHosts.entries)
+          if (e.value.isNotEmpty) e.key: '${e.value.keys.first} ${e.value.values.first}',
+      },
+      'knownHostsByType': store.knownHosts,
       'settings': settings.toJson(),
     };
     try {
+      if (options.includeKeys) {
+        final keys = <Map<String, dynamic>>[];
+        for (final k in store.keys) {
+          final pem = await store.keyPem(k.id);
+          if (pem == null || pem.isEmpty) continue;
+          keys.add({
+            'meta': k.toJson(),
+            'pem': pem,
+            'passphrase': await store.keyPassphrase(k.id),
+          });
+        }
+        data['keysEncrypted'] =
+            BackupKeys.encrypt({'keys': keys}, options.passphrase!);
+        data['version'] = 2;
+      }
       final bytes = Uint8List.fromList(
           utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
       final uri = await FilePicker.saveFile(
@@ -78,13 +105,113 @@ class SettingsScreen extends StatelessWidget {
         bytes: bytes,
         mimeType: 'application/json',
       );
-      if (uri != null) toast('Backup saved (without passwords and keys)');
+      if (uri != null) {
+        toast(options.includeKeys
+            ? l10n.backupSavedWithKeys(store.keys.length)
+            : l10n.backupSaved);
+      }
     } catch (e) {
-      toast('Export failed: $e');
+      toast(l10n.exportFailed('$e'));
     }
   }
 
+  Future<({bool includeKeys, String? passphrase})?> _askExportOptions(
+      BuildContext context) async {
+    var include = false;
+    final pass = TextEditingController();
+    final repeat = TextEditingController();
+    final result = await showDialog<({bool includeKeys, String? passphrase})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final l10n = AppLocalizations.of(ctx);
+          final valid = !include ||
+              (pass.text.length >= 8 && pass.text == repeat.text);
+          return AlertDialog(
+            title: Text(l10n.exportBackupTitle),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(l10n.exportBackupHelp),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: include,
+                  onChanged: (v) => setState(() => include = v ?? false),
+                  title: Text(l10n.includePrivateKeys),
+                  subtitle: Text(l10n.includePrivateKeysSubtitle),
+                ),
+                if (include) ...[
+                  TextField(
+                    controller: pass,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(labelText: l10n.backupPassphraseMin),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: repeat,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(labelText: l10n.repeatPassphrase),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.passphraseWarning,
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                  ),
+                ],
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l10n.cancel)),
+              FilledButton(
+                onPressed: valid
+                    ? () => Navigator.pop(ctx,
+                        (includeKeys: include, passphrase: include ? pass.text : null))
+                    : null,
+                child: Text(l10n.export),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    pass.dispose();
+    repeat.dispose();
+    return result;
+  }
+
+  Future<String?> _askPassphrase(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final c = TextEditingController();
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.backupPassphrase),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(labelText: l10n.passphrase),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l10n.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(l10n.restore)),
+        ],
+      ),
+    );
+    c.dispose();
+    return r;
+  }
+
   Future<void> _restore(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
     final store = context.read<Store>();
     final settings = context.read<AppSettings>();
     final f = await FilePicker.pickFile();
@@ -93,8 +220,25 @@ class SettingsScreen extends StatelessWidget {
       final j = jsonDecode(utf8.decode(await f.readAsBytes())) as Map<String, dynamic>;
       if (j['app'] != 'nabby') throw const FormatException('Not a Nabby backup');
       final version = j['version'];
-      if (version is int && version > 1) {
+      if (version is int && version > 2) {
         throw FormatException('Backup version $version is newer than this app supports');
+      }
+
+      // Decrypt the key bundle first (before changing anything) so a wrong
+      // passphrase aborts the restore cleanly.
+      Map<String, dynamic>? keyPayload;
+      final keysBlob = j['keysEncrypted'];
+      if (keysBlob is Map) {
+        if (!context.mounted) return;
+        final passphrase = await _askPassphrase(context);
+        if (passphrase == null) return;
+        try {
+          keyPayload =
+              BackupKeys.decrypt(Map<String, dynamic>.from(keysBlob), passphrase);
+        } catch (_) {
+          toast(l10n.wrongPassphrase);
+          return;
+        }
       }
 
       // Parse and validate everything before touching stored data.
@@ -107,10 +251,48 @@ class SettingsScreen extends StatelessWidget {
           // Skip malformed entries instead of aborting the whole restore.
         }
       }
-      final backupHosts = <String, String>{};
-      (j['knownHosts'] as Map?)?.forEach((k, v) {
-        if (k is String && v is String) backupHosts[k] = v;
-      });
+      final backupHosts = <String, Map<String, String>>{};
+      void addHost(String host, String type, String fp) {
+        if (fp.isEmpty) return;
+        (backupHosts[host] ??= {})[Store.normalizeHostKeyType(type)] = fp;
+      }
+
+      final typedHosts = j['knownHostsByType'];
+      if (typedHosts is Map) {
+        typedHosts.forEach((k, v) {
+          if (k is! String || v is! Map) return;
+          v.forEach((t, fp) {
+            if (t is String && fp is String) addHost(k, t, fp);
+          });
+        });
+      } else {
+        (j['knownHosts'] as Map?)?.forEach((k, v) {
+          if (k is! String || v is! String) return;
+          final space = v.indexOf(' ');
+          if (space > 0) addHost(k, v.substring(0, space), v.substring(space + 1));
+        });
+      }
+
+      var restoredKeys = 0, skippedKeys = 0;
+      for (final raw in (keyPayload?['keys'] as List? ?? [])) {
+        if (raw is! Map) continue;
+        final meta = raw['meta'];
+        final pem = raw['pem'];
+        if (meta is! Map || pem is! String || pem.isEmpty) continue;
+        final k = StoredKey.fromJson(Map<String, dynamic>.from(meta));
+        if (store.keyById(k.id) != null ||
+            (k.publicKey.isNotEmpty &&
+                store.keys.any((e) => e.publicKey == k.publicKey))) {
+          skippedKeys++;
+          continue;
+        }
+        await store.saveKey(
+          k,
+          pem: pem,
+          passphrase: raw['passphrase'] is String ? raw['passphrase'] as String : null,
+        );
+        restoredKeys++;
+      }
 
       var added = 0, updated = 0, skipped = 0, keyless = 0;
       for (final p in incoming) {
@@ -136,18 +318,22 @@ class SettingsScreen extends StatelessWidget {
       }
 
       var replacedHosts = 0;
-      final conflicts = backupHosts.entries.where((e) =>
-          store.knownHosts.containsKey(e.key) && store.knownHosts[e.key] != e.value).toList();
+      final conflicts = backupHosts.entries.where((e) {
+        final existing = store.knownHosts[e.key];
+        return existing != null && jsonEncode(existing) != jsonEncode(e.value);
+      }).toList();
       var replaceHosts = false;
       if (conflicts.isNotEmpty) {
-        replaceHosts = await confirm('Host key conflicts',
-            '${conflicts.length} host key(s) in the backup differ from the saved ones. Replace them?',
-            ok: 'Replace');
+        replaceHosts = await confirm(l10n.hostKeyConflictsTitle,
+            l10n.hostKeyConflictsMessage(conflicts.length),
+            ok: l10n.replace);
       }
       for (final e in backupHosts.entries) {
         final exists = store.knownHosts.containsKey(e.key);
         if (exists && !replaceHosts) continue;
-        await store.setKnownHost(e.key, e.value);
+        for (final t in e.value.entries) {
+          await store.setKnownHost(e.key, t.key, t.value);
+        }
         if (exists) replacedHosts++;
       }
 
@@ -157,15 +343,17 @@ class SettingsScreen extends StatelessWidget {
       }
 
       final parts = [
-        if (added > 0) '$added added',
-        if (updated > 0) '$updated updated',
-        if (skipped > 0) '$skipped skipped (duplicate)',
-        if (keyless > 0) '$keyless need a key',
-        if (replacedHosts > 0) '$replacedHosts host keys replaced',
+        if (restoredKeys > 0) l10n.keysRestored(restoredKeys),
+        if (skippedKeys > 0) l10n.keysAlreadyPresent(skippedKeys),
+        if (added > 0) l10n.addedCount(added),
+        if (updated > 0) l10n.updatedCount(updated),
+        if (skipped > 0) l10n.skippedDuplicateCount(skipped),
+        if (keyless > 0) l10n.needKeyCount(keyless),
+        if (replacedHosts > 0) l10n.hostKeysReplacedCount(replacedHosts),
       ];
-      toast('Restore done: ${parts.isEmpty ? 'nothing new' : parts.join(', ')}');
+      toast(l10n.restoreDone(parts.isEmpty ? l10n.nothingNew : parts.join(', ')));
     } catch (e) {
-      toast('Restore failed: $e');
+      toast(l10n.restoreFailed('$e'));
     }
   }
 
@@ -173,19 +361,21 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppSettings>();
     final store = context.watch<Store>();
+    final lock = context.watch<AppLock>();
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: Text(l10n.settings)),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 48),
         children: [
-          _header(context, 'Appearance'),
+          _header(context, l10n.appearance),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode)),
-                ButtonSegment(value: ThemeMode.light, label: Text('Light'), icon: Icon(Icons.light_mode)),
-                ButtonSegment(value: ThemeMode.system, label: Text('System'), icon: Icon(Icons.brightness_auto)),
+              segments: [
+                ButtonSegment(value: ThemeMode.dark, label: Text(l10n.dark), icon: const Icon(Icons.dark_mode)),
+                ButtonSegment(value: ThemeMode.light, label: Text(l10n.light), icon: const Icon(Icons.light_mode)),
+                ButtonSegment(value: ThemeMode.system, label: Text(l10n.system), icon: const Icon(Icons.brightness_auto)),
               ],
               selected: {s.themeMode},
               onSelectionChanged: (v) => s.update((x) => x.themeMode = v.first),
@@ -196,21 +386,26 @@ class SettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(spacing: 10, runSpacing: 10, children: [
               for (final c in accentColors)
-                GestureDetector(
-                  onTap: () => s.update((x) => x.accentColor = c),
-                  child: CircleAvatar(
-                    radius: 16,
-                    backgroundColor: Color(c),
-                    child: s.accentColor == c
-                        ? const Icon(Icons.check, size: 18, color: Colors.white)
-                        : null,
+                Semantics(
+                  button: true,
+                  selected: s.accentColor == c,
+                  label: l10n.tagColor,
+                  child: GestureDetector(
+                    onTap: () => s.update((x) => x.accentColor = c),
+                    child: CircleAvatar(
+                      radius: 16,
+                      backgroundColor: Color(c),
+                      child: s.accentColor == c
+                          ? const Icon(Icons.check, size: 18, color: Colors.white)
+                          : null,
+                    ),
                   ),
                 ),
             ]),
           ),
           ListTile(
-            title: const Text('Terminal color scheme'),
-            subtitle: Text('${s.colorScheme}  ·  ${ColorSchemes.all.length} available'),
+            title: Text(l10n.terminalColorScheme),
+            subtitle: Text('${s.colorScheme}  ·  ${l10n.schemesAvailable(ColorSchemes.all.length)}'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () async {
               final name = await pickScheme(context, s.colorScheme);
@@ -222,7 +417,7 @@ class SettingsScreen extends StatelessWidget {
             child: SchemePreview(scheme: ColorSchemes.byName(s.colorScheme)),
           ),
           ListTile(
-            title: const Text('Font size'),
+            title: Text(l10n.fontSize),
             subtitle: Slider(
               min: 6,
               max: 32,
@@ -234,34 +429,34 @@ class SettingsScreen extends StatelessWidget {
             trailing: Text('${s.fontSize.round()}'),
           ),
           ListTile(
-            title: const Text('Font'),
+            title: Text(l10n.font),
             trailing: DropdownButton<String>(
               value: s.fontFamily,
               underline: const SizedBox(),
-              items: const [
-                DropdownMenuItem(value: 'SourceCodePro', child: Text('Source Code Pro')),
-                DropdownMenuItem(value: 'monospace', child: Text('System monospace')),
+              items: [
+                const DropdownMenuItem(value: 'SourceCodePro', child: Text('Source Code Pro')),
+                DropdownMenuItem(value: 'monospace', child: Text(l10n.systemMonospace)),
               ],
               onChanged: (v) => s.update((x) => x.fontFamily = v!),
             ),
           ),
           ListTile(
-            title: const Text('Cursor'),
+            title: Text(l10n.cursor),
             trailing: DropdownButton<String>(
               value: s.cursor,
               underline: const SizedBox(),
-              items: const [
-                DropdownMenuItem(value: 'block', child: Text('Block')),
-                DropdownMenuItem(value: 'underline', child: Text('Underline')),
-                DropdownMenuItem(value: 'bar', child: Text('Bar')),
+              items: [
+                DropdownMenuItem(value: 'block', child: Text(l10n.cursorBlock)),
+                DropdownMenuItem(value: 'underline', child: Text(l10n.cursorUnderline)),
+                DropdownMenuItem(value: 'bar', child: Text(l10n.cursorBar)),
               ],
               onChanged: (v) => s.update((x) => x.cursor = v!),
             ),
           ),
-          _header(context, 'Terminal'),
+          _header(context, l10n.terminal),
           ListTile(
-            title: const Text('Linux env'),
-            subtitle: const Text('Embedded Ubuntu · install / open / remove'),
+            title: Text(l10n.linuxEnv),
+            subtitle: Text(l10n.linuxEnvSubtitle),
             leading: const Icon(Icons.cloud_outlined),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
@@ -269,33 +464,33 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           SwitchListTile(
-            title: const Text('Extra keys bar'),
-            subtitle: const Text('ESC, TAB, CTRL, ALT, arrows, F-keys'),
+            title: Text(l10n.extraKeysBar),
+            subtitle: Text(l10n.extraKeysBarSubtitle),
             value: s.showExtraKeys,
             onChanged: (v) => s.update((x) => x.showExtraKeys = v),
           ),
           SwitchListTile(
-            title: const Text('Keep screen on in terminal'),
+            title: Text(l10n.keepScreenOn),
             value: s.keepScreenOn,
             onChanged: (v) => s.update((x) => x.keepScreenOn = v),
           ),
           SwitchListTile(
-            title: const Text('Vibrate on bell'),
+            title: Text(l10n.vibrateOnBell),
             value: s.vibrateOnBell,
             onChanged: (v) => s.update((x) => x.vibrateOnBell = v),
           ),
           SwitchListTile(
-            title: const Text('Warn on multi-line paste'),
+            title: Text(l10n.warnOnMultilinePaste),
             value: s.warnOnMultilinePaste,
             onChanged: (v) => s.update((x) => x.warnOnMultilinePaste = v),
           ),
           SwitchListTile(
-            title: const Text('Confirm before closing connected tabs'),
+            title: Text(l10n.confirmCloseTabs),
             value: s.confirmClose,
             onChanged: (v) => s.update((x) => x.confirmClose = v),
           ),
           ListTile(
-            title: const Text('Scrollback lines'),
+            title: Text(l10n.scrollbackLines),
             trailing: DropdownButton<int>(
               value: s.scrollback,
               underline: const SizedBox(),
@@ -309,59 +504,92 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => s.update((x) => x.scrollback = v!),
             ),
           ),
-          _header(context, 'Connection'),
+          _header(context, l10n.connection),
           SwitchListTile(
-            title: const Text('Stay connected in background'),
-            subtitle: const Text('Shows a notification while sessions are open so Android keeps them alive'),
+            title: Text(l10n.stayConnectedInBackground),
+            subtitle: Text(l10n.stayConnectedInBackgroundSubtitle),
             value: s.backgroundService,
             onChanged: (v) => s.update((x) => x.backgroundService = v),
           ),
           ListTile(
-            title: const Text('Known hosts'),
-            subtitle: Text('${store.knownHosts.length} saved host key${store.knownHosts.length == 1 ? '' : 's'}'),
+            title: Text(l10n.knownHosts),
+            subtitle: Text(l10n.savedHostKeys(store.knownHosts.length)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(
                 context, MaterialPageRoute(builder: (_) => const _KnownHostsScreen())),
           ),
-          _header(context, 'Data'),
+          _header(context, l10n.security),
+          ListTile(
+            leading: const Icon(Icons.translate),
+            title: Text(l10n.language),
+            trailing: DropdownButton<String>(
+              value: s.locale,
+              underline: const SizedBox(),
+              items: [
+                DropdownMenuItem(value: 'system', child: Text(l10n.languageSystem)),
+                const DropdownMenuItem(value: 'en', child: Text('English')),
+                const DropdownMenuItem(value: 'ar', child: Text('العربية')),
+              ],
+              onChanged: (v) => s.update((x) => x.locale = v ?? 'system'),
+            ),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.lock_outline),
+            title: Text(l10n.appLock),
+            subtitle: Text(lock.supported
+                ? l10n.appLockSubtitle
+                : l10n.appLockUnsupported),
+            value: lock.enabled,
+            onChanged: !lock.supported
+                ? null
+                : (v) async {
+                    if (v) {
+                      final ok = await lock.authenticate(reason: l10n.confirmItIsYou);
+                      if (ok) await lock.setEnabled(true);
+                    } else {
+                      await lock.setEnabled(false);
+                    }
+                  },
+          ),
+          _header(context, l10n.data),
           ListTile(
             leading: const Icon(Icons.download_for_offline_outlined),
-            title: const Text('Import from Tabby'),
-            subtitle: const Text('Pick config.yaml from Tabby desktop (~/.config/tabby/config.yaml)'),
+            title: Text(l10n.importFromTabby),
+            subtitle: Text(l10n.importFromTabbySubtitle),
             onTap: () => _importTabby(context),
           ),
           ListTile(
             leading: const Icon(Icons.save_alt),
-            title: const Text('Export backup'),
-            subtitle: const Text('Hosts, known hosts and settings as JSON (no secrets)'),
+            title: Text(l10n.exportBackup),
+            subtitle: Text(l10n.exportBackupSubtitle),
             onTap: () => _export(context),
           ),
           ListTile(
             leading: const Icon(Icons.restore),
-            title: const Text('Restore backup'),
+            title: Text(l10n.restoreBackup),
             onTap: () => _restore(context),
           ),
-          _header(context, 'About'),
+          _header(context, l10n.about),
           FutureBuilder<PackageInfo>(
             future: PackageInfo.fromPlatform(),
             builder: (ctx, snap) => ListTile(
               leading: const Icon(Icons.terminal),
-              title: Text('Nabby ${snap.data?.version ?? ''}'),
-              subtitle: const Text('SSH & SFTP client for Android, inspired by Tabby (tabby.sh).\n'
+              title: Text('${l10n.appName} ${snap.data?.version ?? ''}'),
+              subtitle: Text('${l10n.aboutDescription}\n'
                   'Edit BY Black Ring Security'),
             ),
           ),
           ListTile(
             leading: const Icon(Icons.system_update_outlined),
-            title: const Text('Check for updates'),
+            title: Text(l10n.checkForUpdates),
             onTap: () => Updates.check(manual: true),
           ),
           ListTile(
             leading: const Icon(Icons.gavel_outlined),
-            title: const Text('Open source licenses'),
+            title: Text(l10n.openSourceLicenses),
             onTap: () => showLicensePage(
               context: context,
-              applicationName: 'Nabby',
+              applicationName: l10n.appName,
               applicationLegalese: 'Edit BY Black Ring Security\nMIT License',
             ),
           ),
@@ -376,28 +604,49 @@ class _KnownHostsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final store = context.watch<Store>();
     final entries = store.knownHosts.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     return Scaffold(
-      appBar: AppBar(title: const Text('Known hosts')),
+      appBar: AppBar(title: Text(l10n.knownHosts)),
       body: entries.isEmpty
-          ? const Center(child: Text('No saved host keys'))
+          ? Center(child: Text(l10n.noSavedHostKeys))
           : ListView(
               children: [
                 for (final e in entries)
                   ListTile(
                     title: Text(e.key),
-                    subtitle: Text(e.value,
-                        style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 11)),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        if (await confirm('Forget host key',
-                            'Forget the saved key for ${e.key}? You will be asked to verify it next time.',
-                            ok: 'Forget')) {
-                          store.removeKnownHost(e.key);
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final t in e.value.entries)
+                          Text('${t.key}  ${t.value}',
+                              style: const TextStyle(
+                                  fontFamily: 'SourceCodePro', fontSize: 11)),
+                      ],
+                    ),
+                    trailing: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert),
+                      onSelected: (v) async {
+                        if (v == 'all') {
+                          if (await confirm(l10n.forgetHostKeyTitle,
+                              l10n.forgetAllHostKeysConfirm(e.key),
+                              ok: l10n.forget)) {
+                            await store.removeKnownHost(e.key);
+                          }
+                        } else {
+                          if (await confirm(l10n.forgetHostKeyTitle,
+                              l10n.forgetHostKeyConfirm(v, e.key),
+                              ok: l10n.forget)) {
+                            await store.removeKnownHost(e.key, type: v);
+                          }
                         }
                       },
+                      itemBuilder: (_) => [
+                        for (final t in e.value.keys)
+                          PopupMenuItem(value: t, child: Text(l10n.forgetKey(t))),
+                        PopupMenuItem(value: 'all', child: Text(l10n.forgetAll)),
+                      ],
                     ),
                   ),
               ],

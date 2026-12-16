@@ -1,0 +1,491 @@
+{
+  "@@locale": "en",
+  "appName": "Nabby",
+  "cancel": "Cancel",
+  "ok": "OK",
+  "homeSearchHint": "Search hosts or quick connect user@host:port",
+  "newHost": "New host",
+  "noHosts": "No hosts yet",
+  "noHostsHelp": "Add a host, type user@host above to quick connect, open Local Terminal / Linux env, or import Tabby from Settings.",
+  "favorites": "Favorites",
+  "recent": "Recent",
+  "ungrouped": "Ungrouped",
+  "openTabs": "{count, plural, =1{1 open tab} other{{count} open tabs}}",
+  "@openTabs": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "connectedCount": "{count} connected",
+  "@connectedCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "connect": "Connect",
+  "openSftp": "Open SFTP",
+  "edit": "Edit",
+  "addFavorite": "Add to favorites",
+  "removeFavorite": "Remove favorite",
+  "duplicate": "Duplicate",
+  "delete": "Delete",
+  "lockedTitle": "Nabby is locked",
+  "lockedSubtitle": "Unlock with your fingerprint, face or device PIN.",
+  "unlock": "Unlock",
+  "language": "Language",
+  "languageSystem": "System default",
+  "security": "Security",
+  "appLock": "App lock",
+  "appLockSubtitle": "Require fingerprint, face or device PIN when opening Nabby",
+  "appLockUnsupported": "Set up a screen lock on this device to use app lock",
+  "sftpFiles": "SFTP files",
+  "paste": "Paste",
+  "copySelection": "Copy selection",
+  "selectText": "Select text",
+  "selectAll": "Select all",
+  "showKeyboard": "Show keyboard",
+  "biggerFont": "Bigger font",
+  "smallerFont": "Smaller font",
+  "toggleExtraKeys": "Toggle extra keys",
+  "addPortForward": "Add port forward",
+  "clear": "Clear",
+  "reconnect": "Reconnect",
+  "duplicateTab": "Duplicate tab",
+  "closeTab": "Close tab",
+  "save": "Save",
+  "close": "Close",
+  "done": "Done",
+  "retry": "Retry",
+  "rename": "Rename",
+  "replace": "Replace",
+  "import": "Import",
+  "export": "Export",
+  "restore": "Restore",
+  "create": "Create",
+  "apply": "Apply",
+  "remove": "Remove",
+  "forget": "Forget",
+  "go": "Go",
+  "upload": "Upload",
+  "discard": "Discard",
+  "settings": "Settings",
+  "terminal": "Terminal",
+  "connection": "Connection",
+  "authentication": "Authentication",
+  "password": "Password",
+  "passphrase": "Passphrase",
+  "name": "Name",
+  "host": "Host",
+  "port": "Port",
+  "username": "Username",
+  "dark": "Dark",
+  "light": "Light",
+  "system": "System",
+  "all": "All",
+  "none": "None",
+  "remember": "Remember",
+  "sshKeys": "SSH keys",
+  "quickConnect": "Quick connect",
+  "localTerminal": "Local Terminal",
+  "linuxEnv": "Linux env",
+  "invalidAddress": "Invalid address. Use user@host:port",
+  "quickConnectFailed": "Quick connect failed: {error}",
+  "@quickConnectFailed": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "noHostsMatch": "No hosts match \"{query}\"",
+  "@noHostsMatch": {
+    "placeholders": { "query": { "type": "String" } }
+  },
+  "viaHost": "via {name}",
+  "@viaHost": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "forwardCount": "{count, plural, =1{1 fwd} other{{count} fwd}}",
+  "@forwardCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "deleteHostTitle": "Delete host",
+  "deleteHostConfirm": "Delete \"{name}\"?",
+  "@deleteHostConfirm": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "hostCopyName": "{name} (copy)",
+  "@hostCopyName": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "newTab": "New tab",
+  "hosts": "Hosts",
+  "appearance": "Appearance",
+  "terminalColorScheme": "Terminal color scheme",
+  "schemesAvailable": "{count} available",
+  "@schemesAvailable": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "fontSize": "Font size",
+  "font": "Font",
+  "systemMonospace": "System monospace",
+  "cursor": "Cursor",
+  "cursorBlock": "Block",
+  "cursorUnderline": "Underline",
+  "cursorBar": "Bar",
+  "linuxEnvSubtitle": "Embedded Ubuntu · install / open / remove",
+  "extraKeysBar": "Extra keys bar",
+  "extraKeysBarSubtitle": "ESC, TAB, CTRL, ALT, arrows, F-keys",
+  "keepScreenOn": "Keep screen on in terminal",
+  "vibrateOnBell": "Vibrate on bell",
+  "warnOnMultilinePaste": "Warn on multi-line paste",
+  "confirmCloseTabs": "Confirm before closing connected tabs",
+  "scrollbackLines": "Scrollback lines",
+  "stayConnectedInBackground": "Stay connected in background",
+  "stayConnectedInBackgroundSubtitle": "Shows a notification while sessions are open so Android keeps them alive",
+  "knownHosts": "Known hosts",
+  "savedHostKeys": "{count, plural, =0{No saved host keys} =1{1 saved host key} other{{count} saved host keys}}",
+  "@savedHostKeys": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "data": "Data",
+  "importFromTabby": "Import from Tabby",
+  "importFromTabbySubtitle": "Pick config.yaml from Tabby desktop (~/.config/tabby/config.yaml)",
+  "exportBackup": "Export backup",
+  "exportBackupSubtitle": "Hosts, known hosts and settings; private keys optional (encrypted)",
+  "restoreBackup": "Restore backup",
+  "about": "About",
+  "aboutDescription": "SSH & SFTP client for Android, inspired by Tabby (tabby.sh).",
+  "checkForUpdates": "Check for updates",
+  "openSourceLicenses": "Open source licenses",
+  "noSshProfilesFound": "No SSH profiles found in that file",
+  "importedProfiles": "{count, plural, =1{Imported 1 SSH profile from Tabby.} other{Imported {count} SSH profiles from Tabby.}}",
+  "@importedProfiles": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "passwordsAndKeysAgain": "Passwords and keys must be added again.",
+  "importFailed": "Import failed: {error}",
+  "@importFailed": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "backupSavedWithKeys": "{count, plural, =1{Backup saved with 1 encrypted key} other{Backup saved with {count} encrypted keys}}",
+  "@backupSavedWithKeys": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "backupSaved": "Backup saved (without passwords and keys)",
+  "exportFailed": "Export failed: {error}",
+  "@exportFailed": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "exportBackupTitle": "Export backup",
+  "exportBackupHelp": "Hosts, known hosts and settings are exported. Saved passwords are never exported.",
+  "includePrivateKeys": "Include private keys",
+  "includePrivateKeysSubtitle": "Encrypted with a passphrase you choose",
+  "backupPassphraseMin": "Backup passphrase (min 8 characters)",
+  "repeatPassphrase": "Repeat passphrase",
+  "passphraseWarning": "Anyone with this passphrase can use your keys. It cannot be recovered.",
+  "backupPassphrase": "Backup passphrase",
+  "wrongPassphrase": "Wrong passphrase or corrupt key backup",
+  "hostKeyConflictsTitle": "Host key conflicts",
+  "hostKeyConflictsMessage": "{count, plural, =1{1 host key in the backup differs from the saved one. Replace it?} other{{count} host keys in the backup differ from the saved ones. Replace them?}}",
+  "@hostKeyConflictsMessage": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "keysRestored": "{count} keys restored",
+  "@keysRestored": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "keysAlreadyPresent": "{count} keys already present",
+  "@keysAlreadyPresent": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "addedCount": "{count} added",
+  "@addedCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "updatedCount": "{count} updated",
+  "@updatedCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "skippedDuplicateCount": "{count} skipped (duplicate)",
+  "@skippedDuplicateCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "needKeyCount": "{count} need a key",
+  "@needKeyCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "hostKeysReplacedCount": "{count} host keys replaced",
+  "@hostKeysReplacedCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "restoreDone": "Restore done: {summary}",
+  "@restoreDone": {
+    "placeholders": { "summary": { "type": "String" } }
+  },
+  "nothingNew": "nothing new",
+  "restoreFailed": "Restore failed: {error}",
+  "@restoreFailed": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "noSavedHostKeys": "No saved host keys",
+  "forgetHostKeyTitle": "Forget host key",
+  "forgetAllHostKeysConfirm": "Forget all saved keys for {host}? You will be asked to verify it next time.",
+  "@forgetAllHostKeysConfirm": {
+    "placeholders": { "host": { "type": "String" } }
+  },
+  "forgetHostKeyConfirm": "Forget the {type} key for {host}?",
+  "@forgetHostKeyConfirm": {
+    "placeholders": { "type": { "type": "String" }, "host": { "type": "String" } }
+  },
+  "forgetKey": "Forget {type}",
+  "@forgetKey": {
+    "placeholders": { "type": { "type": "String" } }
+  },
+  "forgetAll": "Forget all",
+  "editHost": "Edit host",
+  "nameOptional": "Name (optional)",
+  "required": "Required",
+  "groupOptional": "Group (optional)",
+  "authAuto": "Auto",
+  "authPassword": "Password",
+  "authKey": "Key",
+  "authInteractive": "Interactive",
+  "savedPasswordHint": "Saved securely. Leave empty to keep, type to replace.",
+  "passwordHint": "Optional. Stored in Android Keystore. Asked on connect if empty.",
+  "forgetSavedPassword": "Forget saved password",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "privateKey": "Private key",
+  "selectKeyForKeyAuth": "Select a key for key auth",
+  "manageKeys": "Manage keys",
+  "jumpHostForwarding": "Jump host & forwarding",
+  "jumpHost": "Jump host (ProxyJump)",
+  "noneDirect": "None (direct)",
+  "startupCommands": "Startup commands",
+  "startupCommandsHelp": "Sent after login, one per line",
+  "colorScheme": "Color scheme",
+  "useGlobalDefault": "Use global default",
+  "tagColor": "Tag color",
+  "advanced": "Advanced",
+  "keepalive": "Keepalive (s, 0=off)",
+  "timeout": "Timeout (s)",
+  "portForward": "Port forward",
+  "forwardLocal": "Local",
+  "forwardRemote": "Remote",
+  "forwardSocks": "SOCKS",
+  "forwardLocalHelp": "Listen on this phone, connect from the server.",
+  "forwardRemoteHelp": "Listen on the server, connect from this phone.",
+  "forwardDynamicHelp": "SOCKS5 proxy on this phone through the server.",
+  "bindAddress": "Bind address",
+  "targetHost": "Target host",
+  "description": "Description",
+  "removePortForward": "Remove port forward",
+  "generateKey": "Generate new Ed25519 key",
+  "importFromFile": "Import from file",
+  "pastePrivateKey": "Paste private key",
+  "keyName": "Key name",
+  "passphraseOptional": "Passphrase (optional)",
+  "passphraseHelp": "Leave empty for no passphrase. It is not stored - you will be asked for it when connecting.",
+  "keyGeneratedHelp": "Key generated. Copy the public key to ~/.ssh/authorized_keys on your server.",
+  "couldNotGenerateKey": "Could not generate key: {error}",
+  "@couldNotGenerateKey": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "keyPassphrase": "Key passphrase",
+  "keyEncryptedHelp": "This key is encrypted. Tick Remember to store the passphrase securely.",
+  "keyAlreadyImported": "Key already imported as \"{name}\"",
+  "@keyAlreadyImported": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "keyImported": "Key \"{name}\" imported",
+  "@keyImported": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "couldNotImportKey": "Could not import key: wrong passphrase or unsupported format",
+  "couldNotImportKeyError": "Could not import key: {error}",
+  "@couldNotImportKeyError": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "addKey": "Add key",
+  "noKeysHelp": "No keys yet.\nGenerate a new key or import an existing one.\nPrivate keys are kept in the Android Keystore.",
+  "usedByHosts": "{count, plural, =0{used by no hosts} =1{used by 1 host} other{used by {count} hosts}}",
+  "@usedByHosts": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "publicKeyCopied": "Public key copied",
+  "renameKey": "Rename key",
+  "deleteKeyTitle": "Delete key",
+  "deleteKeyConfirm": "Delete \"{name}\"? Hosts using it will lose key auth.",
+  "@deleteKeyConfirm": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "copyPublicKey": "Copy public key",
+  "sharePublicKey": "Share public key",
+  "removeUbuntu": "Remove Ubuntu",
+  "removeUbuntuTitle": "Remove Ubuntu?",
+  "removeUbuntuMessage": "This deletes the embedded Ubuntu rootfs from $HOME/linux. SSH hosts and keys are not touched.",
+  "removeFailed": "Remove failed: {error}",
+  "@removeFailed": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "ubuntuEmbedded": "Ubuntu · embedded",
+  "linuxEnvDescription": "Run Ubuntu inside Nabby with a private proot environment (same idea as Termux `proot-distro login ubuntu`). Files live under $HOME/linux. SSH sessions stay separate.",
+  "openLinuxEnv": "Open Linux env",
+  "installing": "Installing…",
+  "installUbuntu": "Install Ubuntu library",
+  "linuxEnvInstallHelp": "proot is bundled with the app. First install only downloads the Ubuntu rootfs into $HOME/linux (~200–400 MB). Cached downloads resume and keep their checkmarks. SSH is untouched.",
+  "tips": "Tips",
+  "tipLocalTerminal": "Use Local Terminal for a quick Android shell without Ubuntu.",
+  "tipLinuxEnvPersists": "Linux env keeps packages and files after you close the tab.",
+  "tipAptPackages": "Need apt packages? Open Linux env, then run apt update && apt install …",
+  "requirements": "Requirements",
+  "ubuntuReady": "Ubuntu ready",
+  "setupFailed": "Setup failed",
+  "checking": "Checking…",
+  "notInstalled": "Not installed",
+  "linuxEnvReadySubtitle": "Stored in $HOME/linux · tap Open for proot-distro login ubuntu",
+  "linuxEnvInstallSubtitle": "Install once (resumable). SSH is never modified.",
+  "colorSchemesTitle": "Color schemes ({count})",
+  "@colorSchemesTitle": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "searchSchemes": "Search schemes",
+  "followAppScheme": "Follow the app-wide terminal scheme",
+  "pasteMultipleLinesTitle": "Paste multiple lines?",
+  "pasteMultipleLinesMessage": "You are about to paste {count} lines. They may run as commands.",
+  "@pasteMultipleLinesMessage": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "nothingSelected": "Nothing selected. Long-press to select text.",
+  "copied": "Copied",
+  "disconnectFrom": "Disconnect from {name}?",
+  "@disconnectFrom": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "openNewTab": "Open new tab",
+  "androidShellSubtitle": "Android shell · Termux-style",
+  "linuxEnvTabSubtitle": "Ubuntu · proot-distro login",
+  "duplicateTabNamed": "Duplicate \"{name}\"",
+  "@duplicateTabNamed": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "noOpenSessions": "No open sessions",
+  "dragToSelect": "Drag to select",
+  "cannotListPath": "Connected, but cannot list {path}",
+  "@cannotListPath": {
+    "placeholders": { "path": { "type": "String" } }
+  },
+  "connectionLost": "Connection lost",
+  "connectionLostWithError": "Connection lost: {error}",
+  "@connectionLostWithError": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "cannotOpenPath": "Cannot open {path}: {error}",
+  "@cannotOpenPath": {
+    "placeholders": { "path": { "type": "String" }, "error": { "type": "String" } }
+  },
+  "savedTo": "Saved to {path}",
+  "@savedTo": {
+    "placeholders": { "path": { "type": "String" } }
+  },
+  "largeFileWarning": "Large file ({size}): loading it into memory to save",
+  "@largeFileWarning": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "savedFile": "Saved {name}",
+  "@savedFile": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "downloadFailed": "Download failed: {error}",
+  "@downloadFailed": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "failedWithError": "Failed: {error}",
+  "@failedWithError": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "cannotEditUnknownSize": "Cannot edit: unknown file size",
+  "fileTooLargeToEdit": "File too large to edit here (max 2 MB)",
+  "cannotOpenFile": "Cannot open file: {error}",
+  "@cannotOpenFile": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "notTextFileBinary": "Not a text file (contains binary data)",
+  "notTextFileUtf8": "Not a text file (invalid UTF-8)",
+  "overwriteTitle": "Overwrite",
+  "fileExistsReplace": "\"{name}\" already exists. Replace it?",
+  "@fileExistsReplace": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "uploadFailed": "Upload of {name} failed: {error}",
+  "@uploadFailed": {
+    "placeholders": { "name": { "type": "String" }, "error": { "type": "String" } }
+  },
+  "newFolder": "New folder",
+  "newFile": "New file",
+  "permissionsOctal": "Permissions (octal)",
+  "invalidMode": "Invalid mode",
+  "folderTooDeep": "Folder nested too deep: {path}",
+  "@folderTooDeep": {
+    "placeholders": { "path": { "type": "String" } }
+  },
+  "cannotListWithError": "Cannot list {path}: {error}",
+  "@cannotListWithError": {
+    "placeholders": { "path": { "type": "String" }, "error": { "type": "String" } }
+  },
+  "cannotDeleteWithError": "Cannot delete {path}: {error}",
+  "@cannotDeleteWithError": {
+    "placeholders": { "path": { "type": "String" }, "error": { "type": "String" } }
+  },
+  "kindLink": "link",
+  "kindFolder": "folder",
+  "kindFile": "file",
+  "deleteFolderConfirm": "Delete folder \"{name}\" and everything inside it?",
+  "@deleteFolderConfirm": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "deleteFileConfirm": "Delete {kind} \"{name}\"?",
+  "@deleteFileConfirm": {
+    "placeholders": { "kind": { "type": "String" }, "name": { "type": "String" } }
+  },
+  "someItemsNotDeleted": "Some items could not be deleted",
+  "downloadToNabby": "Download to Download/Nabby",
+  "openWithShare": "Open with / share",
+  "renameMove": "Rename / move",
+  "permissions": "Permissions",
+  "copyPath": "Copy path",
+  "pathCopied": "Path copied",
+  "upOneFolder": "Up one folder",
+  "closeSftp": "Close SFTP",
+  "home": "Home",
+  "goToPath": "Go to path",
+  "showHiddenFiles": "Show hidden files",
+  "sortByName": "Sort by name",
+  "sortBySize": "Sort by size",
+  "sortByDate": "Sort by date",
+  "copyCurrentPath": "Copy current path",
+  "discardChangesTitle": "Discard changes?",
+  "discardChangesMessage": "You have unsaved changes.",
+  "saved": "Saved",
+  "saveFailed": "Save failed: {error}",
+  "@saveFailed": {
+    "placeholders": { "error": { "type": "String" } }
+  },
+  "hostKeyChangedTitle": "Host key has changed!",
+  "unknownHostKeyTitle": "Unknown host key",
+  "hostKeyChangedWarning": "The host key for this server differs from the one saved before. Someone could be intercepting your connection (man-in-the-middle), or the server was reinstalled. Only continue if you know why it changed.",
+  "hostLabel": "Host: {host}",
+  "@hostLabel": {
+    "placeholders": { "host": { "type": "String" } }
+  },
+  "keyTypeLabel": "Key type: {type}",
+  "@keyTypeLabel": {
+    "placeholders": { "type": { "type": "String" } }
+  },
+  "fingerprintLabel": "Fingerprint:",
+  "previouslySavedLabel": "Previously saved:",
+  "acceptOnce": "Accept once",
+  "acceptAndSave": "Accept & save",
+  "reject": "Reject",
+  "passwordMustNotBeEmpty": "Password must not be empty",
+  "passwordsDoNotMatch": "Passwords do not match",
+  "changePasswordTitle": "Change password",
+  "currentPassword": "Current password",
+  "newPassword": "New password",
+  "confirmNewPassword": "Confirm new password",
+  "change": "Change",
+  "confirmItIsYou": "Confirm it is you"
+}

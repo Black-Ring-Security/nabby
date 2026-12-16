@@ -16,13 +16,13 @@ import android.provider.MediaStore
 import android.system.Os
 import android.system.OsConstants
 import android.webkit.MimeTypeMap
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     companion object {
         const val ALERT_CHANNEL_ID = "ssh_alerts"
         private const val ALERT_NOTIFICATION_ID = 100
