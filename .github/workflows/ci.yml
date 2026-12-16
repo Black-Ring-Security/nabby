@@ -30,14 +30,24 @@ jobs:
       - name: Install Android NDK and CMake
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          ok=0
           for i in 1 2 3; do
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "ndk;28.2.13676358" && break
-            echo "sdkmanager attempt $i failed — retrying…"
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "ndk;28.2.13676358"; then
+              ok=1
+              break
+            fi
+            echo "sdkmanager attempt $i failed - retrying..."
             sleep 5
           done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::Could not install the Android NDK/CMake after 3 attempts"
+            exit 1
+          fi
 
       # Pull requests have no access to the signing key, so this is debug-signed.
       - run: flutter build apk --release
+        env:
+          ORG_GRADLE_PROJECT_allowDebugSigning: "true"
 
       - uses: actions/upload-artifact@v4
         with:

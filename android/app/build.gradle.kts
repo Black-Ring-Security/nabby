@@ -12,6 +12,15 @@ val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
+val releaseSigningKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val hasReleaseSigning = keystorePropertiesFile.exists() &&
+    releaseSigningKeys.all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+val releaseBuildRequested =
+    gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+// CI builds a release APK for smoke-testing without signing secrets. Set
+// ORG_GRADLE_PROJECT_allowDebugSigning=true there; local/Play builds still fail
+// without a real key so a debug-signed artifact can never be shipped by accident.
+val allowDebugSigning = project.hasProperty("allowDebugSigning")
 
 android {
     namespace = "com.blackringsecurity.nabby"
@@ -44,7 +53,14 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            if (releaseBuildRequested && !hasReleaseSigning && !allowDebugSigning) {
+                throw GradleException(
+                    "Release signing is not configured: android/key.properties is missing or " +
+                        "incomplete (storeFile, storePassword, keyAlias and keyPassword are required). " +
+                        "Create it, or build a debug variant."
+                )
+            }
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

@@ -51,6 +51,15 @@ class LocalTerminalSession extends InteractiveTerminalSession {
   Pty? _pty;
   StreamSubscription? _outSub;
   bool _closed = false;
+  bool _connecting = false;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    // Terminal callbacks may fire after the tab was disposed.
+    if (_disposed) return;
+    super.notifyListeners();
+  }
 
   @override
   String get title {
@@ -75,16 +84,19 @@ class LocalTerminalSession extends InteractiveTerminalSession {
 
   @override
   Future<void> connect() async {
-    if (_closed) return;
-    await _teardown();
-    state = SessionState.connecting;
-    error = null;
-    notifyListeners();
+    if (_closed || _connecting) return;
+    _connecting = true;
     try {
+      await _teardown();
+      if (_closed) return;
+      state = SessionState.connecting;
+      error = null;
+      notifyListeners();
       await WidgetsBinding.instance.endOfFrame.timeout(
         const Duration(milliseconds: 500),
         onTimeout: () {},
       );
+      if (_closed) return;
 
       late final String executable;
       late final List<String> arguments;
@@ -99,6 +111,7 @@ class LocalTerminalSession extends InteractiveTerminalSession {
           );
         }
         await env.ensureLaunchReady();
+        if (_closed) return;
         final hostEnv = env.prootHostEnv();
         final argv = env.loginArgv();
         executable = argv.first;
@@ -121,6 +134,7 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         if (linuxEnv?.homePath == null) {
           await linuxEnv?.refresh();
         }
+        if (_closed) return;
         final home = linuxEnv?.homePath ?? Directory.systemTemp.path;
         arguments = Platform.isAndroid
             ? [
@@ -142,6 +156,7 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         _log('  HOME=~');
       }
 
+      if (_closed) return;
       final pty = Pty.start(
         executable,
         arguments: arguments,
@@ -160,9 +175,12 @@ class LocalTerminalSession extends InteractiveTerminalSession {
       notifyListeners();
 
       pty.exitCode.then((code) {
+        // A newer pty (or teardown) replaced this one: leave its state alone.
+        if (!identical(_pty, pty)) return;
+        _pty = null;
+        _outSub = null;
         if (_closed) return;
         state = SessionState.disconnected;
-        _pty = null;
         terminal.write(
           '\r\n\x1b[33m● Session closed (exit $code)\x1b[0m\r\n',
         );
@@ -170,20 +188,44 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         notifyListeners();
       });
     } catch (e) {
-      error = e.toString();
-      state = SessionState.failed;
-      terminal.write('\r\n\x1b[31m✖ ${error!}\x1b[0m\r\n');
-      terminal.write('\x1b[36mPress Enter to retry\x1b[0m\r\n');
+      if (!_closed) {
+        error = e.toString();
+        state = SessionState.failed;
+        terminal.write('\r\n\x1b[31m✖ ${error!}\x1b[0m\r\n');
+        terminal.write('\x1b[36mPress Enter to retry\x1b[0m\r\n');
+      }
       await _teardown();
       notifyListeners();
+    } finally {
+      _connecting = false;
     }
   }
 
   Future<void> _teardown() async {
-    await _outSub?.cancel();
+    final sub = _outSub;
     _outSub = null;
-    _pty?.kill();
+    try {
+      await sub?.cancel();
+    } catch (_) {}
+    final pty = _pty;
     _pty = null;
+    if (pty == null) return;
+    // Ask nicely, then force it: proot children do not always die on TERM.
+    try {
+      pty.kill(ProcessSignal.sigterm);
+    } catch (_) {}
+    try {
+      await pty.exitCode.timeout(const Duration(seconds: 2));
+      return;
+    } on TimeoutException {
+      // fall through to SIGKILL
+    } catch (_) {}
+    try {
+      pty.kill(ProcessSignal.sigkill);
+    } catch (_) {}
+    try {
+      await pty.exitCode.timeout(const Duration(seconds: 2));
+    } catch (_) {}
   }
 
   @override
@@ -194,7 +236,8 @@ class LocalTerminalSession extends InteractiveTerminalSession {
 
   @override
   void dispose() {
-    close();
+    _disposed = true;
+    unawaited(close());
     controller.dispose();
     super.dispose();
   }

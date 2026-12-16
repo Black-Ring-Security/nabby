@@ -55,7 +55,10 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     store = Store(prefs);
     settings = AppSettings(prefs);
-    store.setKnownHost('127.0.0.1:2222', hostKey ?? '');
+    final hk = (hostKey ?? '').split(' ');
+    if (hk.length > 1) {
+      await store.setKnownHost('127.0.0.1:2222', hk.first, hk.sublist(1).join(' '));
+    }
   });
 
   Future<SshProfile> profileWithKey(String file, {String? passphrase}) async {
@@ -111,7 +114,7 @@ void main() {
 
   test('changed host key is rejected', () async {
     final p = await profileWithKey('user_key');
-    store.setKnownHost('127.0.0.1:2222', 'ssh-ed25519 SHA256:bogus');
+    store.setKnownHost('127.0.0.1:2222', 'ssh-ed25519', 'SHA256:bogus');
     await expectLater(SshConnector(store).connect(p), throwsA(anything));
   });
 

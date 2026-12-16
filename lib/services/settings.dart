@@ -4,14 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm/xterm.dart';
 
+import 'color_schemes.dart';
+
 /// Global app settings, mirroring the relevant parts of Tabby's terminal config.
 class AppSettings extends ChangeNotifier {
   AppSettings(this._prefs) {
     final raw = _prefs.getString(_key);
     if (raw != null) {
       try {
-        _apply(jsonDecode(raw) as Map<String, dynamic>);
-      } catch (_) {}
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) _apply(decoded);
+      } catch (_) {
+        // Keep defaults; the raw value is left untouched until the next save.
+      }
     }
   }
 
@@ -32,27 +37,64 @@ class AppSettings extends ChangeNotifier {
   bool confirmClose = true;
   int accentColor = 0xFF4E9AF1;
 
+  /// 'system' follows the device language; otherwise an ISO language code.
+  String locale = 'system';
+
   TerminalCursorType get cursorType => switch (cursor) {
         'underline' => TerminalCursorType.underline,
         'bar' => TerminalCursorType.verticalBar,
         _ => TerminalCursorType.block,
       };
 
+  double? _number(dynamic v) {
+    final n = v is num
+        ? v.toDouble()
+        : (v is String ? double.tryParse(v) : null);
+    return n != null && n.isFinite ? n : null;
+  }
+
+  bool? _boolean(dynamic v) => v is bool ? v : null;
+
   void _apply(Map<String, dynamic> j) {
-    themeMode = ThemeMode.values.firstWhere((m) => m.name == j['themeMode'],
-        orElse: () => ThemeMode.dark);
-    colorScheme = j['colorScheme'] ?? colorScheme;
-    fontSize = (j['fontSize'] as num?)?.toDouble() ?? fontSize;
-    fontFamily = j['fontFamily'] ?? fontFamily;
-    cursor = j['cursor'] ?? cursor;
-    scrollback = j['scrollback'] ?? scrollback;
-    keepScreenOn = j['keepScreenOn'] ?? keepScreenOn;
-    showExtraKeys = j['showExtraKeys'] ?? showExtraKeys;
-    vibrateOnBell = j['vibrateOnBell'] ?? vibrateOnBell;
-    warnOnMultilinePaste = j['warnOnMultilinePaste'] ?? warnOnMultilinePaste;
-    backgroundService = j['backgroundService'] ?? backgroundService;
-    confirmClose = j['confirmClose'] ?? confirmClose;
-    accentColor = j['accentColor'] ?? accentColor;
+    // Parse and validate everything first, then assign, so a bad field cannot
+    // leave the object half-updated.
+    final theme = ThemeMode.values.firstWhere((m) => m.name == j['themeMode'],
+        orElse: () => themeMode);
+    final schemeName = j['colorScheme'];
+    final scheme = schemeName is String &&
+            schemeName.isNotEmpty &&
+            (ColorSchemes.all.isEmpty ||
+                ColorSchemes.all.any((s) => s.name == schemeName))
+        ? schemeName
+        : colorScheme;
+    final size = _number(j['fontSize']);
+    final font = j['fontFamily'];
+    final cursorName = j['cursor'];
+    final scroll = _number(j['scrollback']);
+    final accent = _number(j['accentColor']);
+
+    themeMode = theme;
+    colorScheme = scheme;
+    if (size != null) fontSize = size.clamp(6, 32).toDouble();
+    if (font is String && font.isNotEmpty) fontFamily = font;
+    if (cursorName is String &&
+        const {'block', 'underline', 'bar'}.contains(cursorName)) {
+      cursor = cursorName;
+    }
+    if (scroll != null) scrollback = scroll.round().clamp(100, 1000000);
+    keepScreenOn = _boolean(j['keepScreenOn']) ?? keepScreenOn;
+    showExtraKeys = _boolean(j['showExtraKeys']) ?? showExtraKeys;
+    vibrateOnBell = _boolean(j['vibrateOnBell']) ?? vibrateOnBell;
+    warnOnMultilinePaste =
+        _boolean(j['warnOnMultilinePaste']) ?? warnOnMultilinePaste;
+    backgroundService = _boolean(j['backgroundService']) ?? backgroundService;
+    confirmClose = _boolean(j['confirmClose']) ?? confirmClose;
+    if (accent != null) {
+      final n = accent.round();
+      if (n >= 0 && n <= 0xFFFFFFFF) accentColor = n;
+    }
+    final loc = j['locale'];
+    if (loc is String && loc.isNotEmpty) locale = loc;
   }
 
   Map<String, dynamic> toJson() => {
@@ -69,11 +111,20 @@ class AppSettings extends ChangeNotifier {
         'backgroundService': backgroundService,
         'confirmClose': confirmClose,
         'accentColor': accentColor,
+        'locale': locale,
       };
 
-  void update(void Function(AppSettings s) change) {
-    change(this);
-    _prefs.setString(_key, jsonEncode(toJson()));
+  /// Applies settings from a backup file and persists them.
+  Future<void> applyBackup(Map<String, dynamic> j) async {
+    _apply(j);
     notifyListeners();
+    await _prefs.setString(_key, jsonEncode(toJson()));
+  }
+
+  Future<void> update(void Function(AppSettings s) change) async {
+    change(this);
+    notifyListeners();
+    final ok = await _prefs.setString(_key, jsonEncode(toJson()));
+    if (!ok) debugPrint('Failed to persist settings');
   }
 }

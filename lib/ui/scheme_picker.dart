@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/color_schemes.dart';
 
 /// A small fake prompt rendered in the scheme's colors.
@@ -56,15 +57,18 @@ class SchemePreview extends StatelessWidget {
   }
 }
 
-Future<String?> pickScheme(BuildContext context, String? current) {
-  return Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => _SchemePickerScreen(current: current)));
+Future<String?> pickScheme(BuildContext context, String? current,
+    {bool allowDefault = false}) {
+  return Navigator.of(context).push<String>(MaterialPageRoute(
+      builder: (_) =>
+          _SchemePickerScreen(current: current, allowDefault: allowDefault)));
 }
 
 class _SchemePickerScreen extends StatefulWidget {
-  const _SchemePickerScreen({this.current});
+  const _SchemePickerScreen({this.current, this.allowDefault = false});
 
   final String? current;
+  final bool allowDefault;
 
   @override
   State<_SchemePickerScreen> createState() => _SchemePickerScreenState();
@@ -76,6 +80,7 @@ class _SchemePickerScreenState extends State<_SchemePickerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final list = ColorSchemes.all.where((s) {
       if (_q.isNotEmpty && !s.name.toLowerCase().contains(_q)) return false;
       if (_filter == 'dark' && !s.isDark) return false;
@@ -83,23 +88,23 @@ class _SchemePickerScreenState extends State<_SchemePickerScreen> {
       return true;
     }).toList();
     return Scaffold(
-      appBar: AppBar(title: Text('Color schemes (${list.length})')),
+      appBar: AppBar(title: Text(l10n.colorSchemesTitle(list.length))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
           child: TextField(
-            decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search), hintText: 'Search schemes'),
+            decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search), hintText: l10n.searchSchemes),
             onChanged: (v) => setState(() => _q = v.toLowerCase()),
           ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'all', label: Text('All')),
-              ButtonSegment(value: 'dark', label: Text('Dark')),
-              ButtonSegment(value: 'light', label: Text('Light')),
+            segments: [
+              ButtonSegment(value: 'all', label: Text(l10n.all)),
+              ButtonSegment(value: 'dark', label: Text(l10n.dark)),
+              ButtonSegment(value: 'light', label: Text(l10n.light)),
             ],
             showSelectedIcon: false,
             selected: {_filter},
@@ -109,9 +114,25 @@ class _SchemePickerScreenState extends State<_SchemePickerScreen> {
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.all(12),
-            itemCount: list.length,
+            itemCount: list.length + (widget.allowDefault ? 1 : 0),
             itemBuilder: (ctx, i) {
-              final s = list[i];
+              if (widget.allowDefault && i == 0) {
+                final selected = widget.current == null;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: ListTile(
+                      leading: Icon(selected
+                          ? Icons.check_circle
+                          : Icons.terminal),
+                      title: Text(l10n.useGlobalDefault),
+                      subtitle: Text(l10n.followAppScheme),
+                      onTap: () => Navigator.pop(context, ''),
+                    ),
+                  ),
+                );
+              }
+              final s = list[widget.allowDefault ? i - 1 : i];
               final selected = s.name == widget.current;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),

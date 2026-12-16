@@ -39,12 +39,52 @@ class PortForward {
   factory PortForward.fromJson(Map<String, dynamic> j) => PortForward(
         type: ForwardType.values.firstWhere((t) => t.name == j['type'],
             orElse: () => ForwardType.local),
-        host: j['host'] ?? '127.0.0.1',
-        port: j['port'] ?? 0,
-        targetAddress: j['targetAddress'] ?? '127.0.0.1',
-        targetPort: j['targetPort'] ?? 0,
-        description: j['description'] ?? '',
+        host: _readNonEmpty(j['host'], '127.0.0.1'),
+        port: _readInt(j['port'], 0, min: 0, max: 65535),
+        targetAddress: _readNonEmpty(j['targetAddress'], '127.0.0.1'),
+        targetPort: _readInt(j['targetPort'], 0, min: 0, max: 65535),
+        description: _readString(j['description']),
       );
+}
+
+int _readInt(dynamic v, int fallback, {int min = -0x80000000, int max = 0x7fffffff}) {
+  int? n;
+  if (v is int) {
+    n = v;
+  } else if (v is num) {
+    if (v.isFinite) n = v.toInt();
+  } else if (v is String) {
+    n = int.tryParse(v.trim());
+  }
+  if (n == null) return fallback;
+  if (n < min) return min;
+  if (n > max) return max;
+  return n;
+}
+
+String _readString(dynamic v, [String fallback = '']) =>
+    v is String ? v : fallback;
+
+String _readNonEmpty(dynamic v, String fallback) =>
+    v is String && v.isNotEmpty ? v : fallback;
+
+String? _readId(dynamic v) =>
+    v is String && v.trim().isNotEmpty ? v.trim() : null;
+
+DateTime? _readDate(dynamic v) =>
+    v is String ? DateTime.tryParse(v) : null;
+
+List<PortForward> _readForwards(dynamic v) {
+  if (v is! List) return [];
+  final out = <PortForward>[];
+  for (final e in v) {
+    try {
+      if (e is Map) out.add(PortForward.fromJson(Map<String, dynamic>.from(e)));
+    } catch (_) {
+      // Skip malformed entries instead of failing the whole profile.
+    }
+  }
+  return out;
 }
 
 /// An SSH connection profile, modelled after Tabby's `SSHProfileOptions`.
@@ -92,7 +132,10 @@ class SshProfile {
   List<PortForward> forwards;
 
   String get displayName => name.isNotEmpty ? name : '$user@$host';
-  String get address => port == 22 ? '$user@$host' : '$user@$host:$port';
+  String get address {
+    final h = host.contains(':') ? '[$host]' : host;
+    return port == 22 ? '$user@$h' : '$user@$h:$port';
+  }
 
   SshProfile copy() => SshProfile.fromJson(toJson());
 
@@ -118,53 +161,84 @@ class SshProfile {
       };
 
   factory SshProfile.fromJson(Map<String, dynamic> j) => SshProfile(
-        id: j['id'],
-        name: j['name'] ?? '',
-        group: j['group'] ?? '',
-        host: j['host'] ?? '',
-        port: j['port'] ?? 22,
-        user: j['user'] ?? 'root',
+        id: _readId(j['id']),
+        name: _readString(j['name']),
+        group: _readString(j['group']),
+        host: _readString(j['host']),
+        port: _readInt(j['port'], 22, min: 1, max: 65535),
+        user: _readNonEmpty(j['user'], 'root'),
         auth: AuthType.values.firstWhere((a) => a.name == j['auth'],
             orElse: () => AuthType.auto),
-        keyId: j['keyId'],
-        color: j['color'],
-        jumpHostId: j['jumpHostId'],
-        startupCommand: j['startupCommand'] ?? '',
-        keepaliveInterval: j['keepaliveInterval'] ?? 30,
-        readyTimeout: j['readyTimeout'] ?? 20,
-        term: j['term'] ?? 'xterm-256color',
-        colorScheme: j['colorScheme'],
-        isFavorite: j['isFavorite'] ?? false,
-        lastUsed: j['lastUsed'] != null ? DateTime.tryParse(j['lastUsed']) : null,
-        forwards: ((j['forwards'] as List?) ?? [])
-            .map((f) => PortForward.fromJson(Map<String, dynamic>.from(f)))
-            .toList(),
+        keyId: _readId(j['keyId']),
+        color: j['color'] is num ? (j['color'] as num).toInt() : null,
+        jumpHostId: _readId(j['jumpHostId']),
+        startupCommand: _readString(j['startupCommand']),
+        keepaliveInterval: _readInt(j['keepaliveInterval'], 30, min: 0, max: 86400),
+        readyTimeout: _readInt(j['readyTimeout'], 20, min: 1, max: 65535),
+        term: _readNonEmpty(j['term'], 'xterm-256color'),
+        colorScheme:
+            j['colorScheme'] is String && (j['colorScheme'] as String).isNotEmpty
+                ? j['colorScheme'] as String
+                : null,
+        isFavorite: j['isFavorite'] == true,
+        lastUsed: _readDate(j['lastUsed']),
+        forwards: _readForwards(j['forwards']),
       );
 
   /// Parses quick-connect strings like `user@host:2222` or `host`.
+  /// Returns null for empty hosts or invalid ports.
   static SshProfile? parseQuick(String input) {
-    final s = input.trim();
+    var s = input.trim();
     if (s.isEmpty) return null;
+    // Drop an explicit scheme such as ssh://.
+    s = s.replaceFirst(RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://'), '').trim();
+    if (s.isEmpty) return null;
+
     var user = 'root';
     var rest = s;
     final at = s.lastIndexOf('@');
-    if (at > 0) {
-      user = s.substring(0, at);
-      rest = s.substring(at + 1);
+    if (at >= 0) {
+      user = s.substring(0, at).trim();
+      rest = s.substring(at + 1).trim();
+      if (user.isEmpty) user = 'root';
     }
+    if (rest.isEmpty || rest.contains(RegExp(r'\s'))) return null;
+
     var port = 22;
-    var host = rest;
-    final colon = rest.lastIndexOf(':');
-    if (colon > 0 && !rest.contains(']') && rest.indexOf(':') == colon) {
-      port = int.tryParse(rest.substring(colon + 1)) ?? 22;
-      host = rest.substring(0, colon);
-    } else if (rest.startsWith('[') && rest.contains(']:')) {
-      final end = rest.indexOf(']:');
-      host = rest.substring(1, end);
-      port = int.tryParse(rest.substring(end + 2)) ?? 22;
+    String host;
+    if (rest.startsWith('[')) {
+      final end = rest.indexOf(']');
+      if (end < 0) return null;
+      host = rest.substring(1, end).trim();
+      final after = rest.substring(end + 1).trim();
+      if (after.isNotEmpty) {
+        if (!after.startsWith(':')) return null;
+        final parsed = _parsePort(after.substring(1));
+        if (parsed == null) return null;
+        port = parsed;
+      }
+    } else {
+      final colon = rest.lastIndexOf(':');
+      if (colon >= 0 && rest.indexOf(':') == colon) {
+        host = rest.substring(0, colon).trim();
+        final parsed = _parsePort(rest.substring(colon + 1));
+        if (parsed == null) return null;
+        port = parsed;
+      } else {
+        // No port, or an unbracketed IPv6 literal.
+        host = rest;
+      }
     }
-    if (host.isEmpty) return null;
+    if (host.isEmpty || host.contains(RegExp(r'\s'))) return null;
     return SshProfile(host: host, port: port, user: user);
+  }
+
+  static int? _parsePort(String raw) {
+    final s = raw.trim();
+    if (!RegExp(r'^\d+$').hasMatch(s)) return null;
+    final n = int.tryParse(s);
+    if (n == null || n < 1 || n > 65535) return null;
+    return n;
   }
 }
 
@@ -182,9 +256,9 @@ class StoredKey {
       {'id': id, 'name': name, 'publicKey': publicKey, 'type': type};
 
   factory StoredKey.fromJson(Map<String, dynamic> j) => StoredKey(
-        id: j['id'],
-        name: j['name'] ?? 'key',
-        publicKey: j['publicKey'] ?? '',
-        type: j['type'] ?? '',
+        id: _readId(j['id']),
+        name: _readNonEmpty(j['name'], 'key'),
+        publicKey: _readString(j['publicKey']),
+        type: _readString(j['type']),
       );
 }

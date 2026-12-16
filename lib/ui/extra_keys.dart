@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/interactive_terminal.dart';
 
 /// Termux-style row of keys missing from phone keyboards.
@@ -20,6 +23,7 @@ class ExtraKeysBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
     Widget key(
       String label, {
       VoidCallback? onTap,
@@ -36,6 +40,8 @@ class ExtraKeysBar extends StatelessWidget {
           HapticFeedback.selectionClick();
           onTap?.call();
         },
+        // Repeats fire the action without a haptic tick on every step.
+        onRepeat: repeat ? onTap : null,
       );
     }
 
@@ -53,7 +59,8 @@ class ExtraKeysBar extends StatelessWidget {
       key('→', repeat: true, onTap: () => k(TerminalKey.arrowRight)),
     ];
     final row2 = [
-      if (onSelect != null) key('', icon: Icons.text_fields, onTap: onSelect),
+      if (onSelect != null)
+        key(l10n.selectText, icon: Icons.text_fields, onTap: onSelect),
       key('/', onTap: () => text('/')),
       key('-', onTap: () => text('-')),
       key('|', onTap: () => text('|')),
@@ -70,7 +77,7 @@ class ExtraKeysBar extends StatelessWidget {
       key('DEL', onTap: () => k(TerminalKey.delete)),
       for (var i = 1; i <= 12; i++)
         key('F$i', onTap: () => k(TerminalKey.values.byName('f$i'))),
-      key('', icon: Icons.content_paste, onTap: onPaste),
+      key(l10n.paste, icon: Icons.content_paste, onTap: onPaste),
     ];
     return Material(
       color: theme.colorScheme.surface,
@@ -101,6 +108,7 @@ class _Key extends StatefulWidget {
   const _Key({
     required this.label,
     required this.onTap,
+    this.onRepeat,
     this.icon,
     this.active = false,
     this.repeat = false,
@@ -109,6 +117,7 @@ class _Key extends StatefulWidget {
   final String label;
   final IconData? icon;
   final VoidCallback onTap;
+  final VoidCallback? onRepeat;
   final bool active;
   final bool repeat;
 
@@ -119,54 +128,93 @@ class _Key extends StatefulWidget {
 class _KeyState extends State<_Key> {
   bool _down = false;
   bool _repeating = false;
+  Timer? _repeatTimer;
 
-  Future<void> _startRepeat() async {
-    if (!widget.repeat) return;
+  void _startRepeat() {
+    if (!widget.repeat || _repeating) return;
     _repeating = true;
-    await Future.delayed(const Duration(milliseconds: 50));
-    while (_repeating && mounted) {
-      widget.onTap();
-      await Future.delayed(const Duration(milliseconds: 60));
+    HapticFeedback.selectionClick();
+    _repeatTimer = Timer(const Duration(milliseconds: 50), _tick);
+  }
+
+  void _tick() {
+    if (!_repeating || !mounted) {
+      _stopRepeat();
+      return;
     }
+    widget.onRepeat?.call();
+    if (!_repeating || !mounted) return;
+    _repeatTimer = Timer(const Duration(milliseconds: 60), _tick);
+  }
+
+  void _stopRepeat() {
+    _repeating = false;
+    _repeatTimer?.cancel();
+    _repeatTimer = null;
+  }
+
+  @override
+  void deactivate() {
+    _stopRepeat();
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _stopRepeat();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final fg = widget.active ? cs.onPrimary : cs.onSurface;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _down = true),
-      onTapUp: (_) => setState(() => _down = false),
-      onTapCancel: () => setState(() => _down = false),
-      onTap: widget.onTap,
-      onLongPressStart: (_) => _startRepeat(),
-      onLongPressEnd: (_) {
-        _repeating = false;
-        setState(() => _down = false);
-      },
-      child: Container(
-        margin: const EdgeInsets.all(2),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: widget.active
-              ? cs.primary
-              : _down
-              ? cs.onSurface.withValues(alpha: 0.18)
-              : cs.onSurface.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(6),
+    return Semantics(
+      button: true,
+      label: widget.label.isEmpty ? null : widget.label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _down = true),
+        onTapUp: (_) => setState(() => _down = false),
+        onTapCancel: () {
+          _stopRepeat();
+          setState(() => _down = false);
+        },
+        onTap: widget.onTap,
+        onLongPressStart: (_) => _startRepeat(),
+        onLongPressCancel: () {
+          _stopRepeat();
+          setState(() => _down = false);
+        },
+        onLongPressEnd: (_) {
+          _stopRepeat();
+          setState(() => _down = false);
+        },
+        child: ExcludeSemantics(
+          child: Container(
+            margin: const EdgeInsets.all(2),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: widget.active
+                  ? cs.primary
+                  : _down
+                  ? cs.onSurface.withValues(alpha: 0.18)
+                  : cs.onSurface.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: widget.icon != null
+                ? Icon(widget.icon, size: 18, color: fg)
+                : Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                      fontFamily: 'SourceCodePro',
+                    ),
+                  ),
+          ),
         ),
-        child: widget.icon != null
-            ? Icon(widget.icon, size: 18, color: fg)
-            : Text(
-                widget.label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
-                  fontFamily: 'SourceCodePro',
-                ),
-              ),
       ),
     );
   }

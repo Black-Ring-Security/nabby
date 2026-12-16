@@ -8,37 +8,75 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 
 /** Foreground service that keeps the process (and its SSH sockets) alive in the background. */
 class SshKeepAliveService : Service() {
     companion object {
         const val EXTRA_COUNT = "count"
+        const val ACTION_DISCONNECT_ALL = "com.blackringsecurity.nabby.DISCONNECT_ALL"
         private const val CHANNEL_ID = "ssh_sessions"
         private const val NOTIFICATION_ID = 1
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
+        private const val WAKE_LOCK_RENEW_MS = 9 * 60 * 1000L
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val renewWakeLock = object : Runnable {
+        override fun run() {
+            acquireWakeLock()
+            handler.postDelayed(this, WAKE_LOCK_RENEW_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_DISCONNECT_ALL) {
+            MainActivity.requestDisconnectAll()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val count = intent?.getIntExtra(EXTRA_COUNT, 1) ?: 1
+        if (count <= 0) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val notification = buildNotification(count)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
-        if (wakeLock == null) {
-            val pm = getSystemService(POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nabby:ssh").apply {
-                setReferenceCounted(false)
-                acquire()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
             }
+        } catch (_: Exception) {
+            // E.g. notifications are blocked hard enough that startForeground
+            // fails; don't leave a half-started service behind.
+            stopSelf()
+            return START_NOT_STICKY
         }
+        acquireWakeLock()
+        handler.removeCallbacks(renewWakeLock)
+        handler.postDelayed(renewWakeLock, WAKE_LOCK_RENEW_MS)
         return START_NOT_STICKY
+    }
+
+    private fun acquireWakeLock() {
+        val lock = wakeLock ?: (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nabby:ssh")
+            .apply { setReferenceCounted(false) }
+            .also { wakeLock = it }
+        if (!lock.isHeld) lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+    }
+
+    private fun releaseWakeLock() {
+        handler.removeCallbacks(renewWakeLock)
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
     }
 
     private fun buildNotification(count: Int): Notification {
@@ -53,20 +91,20 @@ class SshKeepAliveService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // The service is not exported, so only Nabby can deliver this action.
+        val disconnect = PendingIntent.getService(
+            this, 2,
+            Intent(this, SshKeepAliveService::class.java)
+                .setAction(ACTION_DISCONNECT_ALL),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val action = Notification.Action.Builder(null, "Disconnect all", disconnect).build()
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        val disconnect = PendingIntent.getActivity(
-            this, 2,
-            Intent(this, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_DISCONNECT_ALL)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val action = Notification.Action.Builder(null, "Disconnect all", disconnect).build()
         return builder
             .setSmallIcon(R.drawable.ic_stat_terminal)
             .addAction(action)
@@ -83,8 +121,7 @@ class SshKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        releaseWakeLock()
         super.onDestroy()
     }
 }

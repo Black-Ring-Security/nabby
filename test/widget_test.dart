@@ -22,11 +22,29 @@ void main() {
     final p = SshProfile(
       host: 'h',
       user: 'u',
-      forwards: [PortForward(type: ForwardType.dynamic, port: 1080)],
+      name: 'Host',
+      group: 'G',
+      port: 2222,
+      color: 0xFF112233,
+      colorScheme: 'Tabby Default',
+      isFavorite: true,
+      lastUsed: DateTime.parse('2026-01-02T03:04:05.000Z'),
+      forwards: [
+        PortForward(
+          type: ForwardType.dynamic,
+          host: '127.0.0.1',
+          port: 1080,
+          targetAddress: '10.0.0.2',
+          targetPort: 80,
+          description: 'socks',
+        ),
+      ],
     );
     final q = SshProfile.fromJson(p.toJson());
-    expect(q.id, p.id);
+    expect(q.toJson(), p.toJson());
     expect(q.forwards.single.type, ForwardType.dynamic);
+    expect(q.forwards.single.targetPort, 80);
+    expect(q.forwards.single.host, '127.0.0.1');
   });
 
   test('tabby config import', () {
@@ -65,9 +83,32 @@ profiles:
     final internal = list[1];
     expect(internal.group, 'Work');
     expect(internal.port, 2200);
-    expect(internal.auth, AuthType.publicKey);
+    expect(internal.auth, AuthType.auto);
     expect(internal.jumpHostId, list[0].id);
     expect(internal.forwards.single.targetPort, 80);
+  });
+
+  test('tabby import resolves nested groups and warns about missing jump hosts', () {
+    const yaml = '''
+groups:
+  - id: g1
+    name: Work
+  - id: g2
+    name: Prod
+    parentGroupId: g1
+profiles:
+  - type: ssh
+    name: Box
+    group: g2
+    options:
+      host: 10.0.0.1
+      user: deploy
+      jumpHost: ssh:missing
+''';
+    final list = TabbyImport.parse(yaml);
+    expect(list.single.group, 'Work/Prod');
+    expect(list.single.jumpHostId, isNull);
+    expect(TabbyImport.lastWarnings, isNotEmpty);
   });
 
   test('ed25519 key generation roundtrip', () {
