@@ -46,6 +46,8 @@ jobs:
 
       # Pull requests have no access to the signing key, so this is debug-signed.
       - run: flutter build apk --release
+        env:
+          ORG_GRADLE_PROJECT_allowDebugSigning: "true"
 
       - uses: actions/upload-artifact@v4
         with:
