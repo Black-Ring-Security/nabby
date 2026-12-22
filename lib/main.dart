@@ -63,34 +63,69 @@ class NabbyApp extends StatefulWidget {
 
   static ThemeData _theme(Brightness b, Color accent) {
     final dark = b == Brightness.dark;
+    final background = dark ? const Color(0xFF0D121B) : const Color(0xFFF5F7FB);
+    final panel = dark ? const Color(0xFF171F2C) : Colors.white;
+    final border = dark ? const Color(0xFF2A3545) : const Color(0xFFDCE2EB);
     final scheme = ColorScheme.fromSeed(
       seedColor: accent,
       brightness: b,
-      primary: accent,
-      surface: dark ? const Color(0xFF151B22) : const Color(0xFFF6F8FA),
+      dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+      surface: panel,
+      outlineVariant: border,
+    );
+    final radius = BorderRadius.circular(14);
+    final outline = OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: border),
     );
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: dark ? const Color(0xFF0F1419) : const Color(0xFFF6F8FA),
+      scaffoldBackgroundColor: background,
       appBarTheme: AppBarTheme(
-        backgroundColor: dark ? const Color(0xFF151B22) : Colors.white,
+        backgroundColor: background,
         surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         elevation: 0,
         centerTitle: false,
       ),
       cardTheme: CardThemeData(
-        color: dark ? const Color(0xFF1A222B) : Colors.white,
+        color: panel,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: border),
+        ),
       ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: panel,
+        border: outline,
+        enabledBorder: outline,
+        focusedBorder: outline.copyWith(
+          borderSide: BorderSide(color: scheme.primary, width: 2),
+        ),
+        helperMaxLines: 3,
+        errorMaxLines: 3,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         isDense: true,
       ),
-      dividerTheme: DividerThemeData(
-          color: dark ? Colors.white10 : Colors.black12, space: 1, thickness: 1),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 46),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: panel,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+      ),
+      dividerTheme: DividerThemeData(color: border, space: 1, thickness: 1),
     );
   }
 

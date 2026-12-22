@@ -20,6 +20,12 @@
 - **Website**: https://black-ring-security.github.io/nabby/
 - **Privacy policy**: https://black-ring-security.github.io/nabby/privacy.html
 
+<p align="center">
+  <img src="docs/assets/welcome.png" alt="Nabby home in dark mode with local shell, Ubuntu and SSH shortcuts" width="30%">
+  <img src="docs/assets/hosts.png" alt="Grouped hosts with favorites and recent filters in light mode" width="30%">
+  <img src="docs/assets/host-ar.png" alt="New host form in Arabic with right-to-left navigation" width="30%">
+</p>
+
 ## Features
 
 **Terminal**: xterm-256color, multiple tabs (drag to reorder), title from the remote shell,

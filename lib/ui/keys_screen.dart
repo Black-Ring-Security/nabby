@@ -15,10 +15,8 @@ import 'dialogs.dart';
 
 /// Runs in a background isolate; Ed25519 generation plus bcrypt-style KDF for
 /// an encrypted PEM is too slow for the UI thread.
-GeneratedKey _generateKey(Map<String, String?> args) => KeyTools.generateEd25519(
-      args['comment'] ?? '',
-      passphrase: args['passphrase'],
-    );
+GeneratedKey _generateKey(Map<String, String?> args) =>
+    KeyTools.generateEd25519(args['comment'] ?? '', passphrase: args['passphrase']);
 
 /// Identifies a key by algorithm + blob, ignoring the trailing comment.
 String _keyFingerprint(String publicLine) {
@@ -29,32 +27,46 @@ String _keyFingerprint(String publicLine) {
 class KeysScreen extends StatelessWidget {
   const KeysScreen({super.key});
 
-  Future<void> _add(BuildContext context) async {
+  Widget _choices(BuildContext context, ValueChanged<String> select) {
     final l10n = AppLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.key_rounded),
+          title: Text(l10n.generateKey),
+          onTap: () => select('gen'),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.file_open_outlined),
+          title: Text(l10n.importFromFile),
+          subtitle: const Text('OpenSSH / PEM', textDirection: TextDirection.ltr),
+          onTap: () => select('file'),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.content_paste),
+          title: Text(l10n.pastePrivateKey),
+          onTap: () => select('paste'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _add(BuildContext context) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
+      showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.auto_awesome),
-            title: Text(l10n.generateKey),
-            onTap: () => Navigator.pop(ctx, 'gen'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.file_open_outlined),
-            title: Text(l10n.importFromFile),
-            subtitle: const Text('id_ed25519, id_rsa, id_ecdsa (OpenSSH / PEM)'),
-            onTap: () => Navigator.pop(ctx, 'file'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.content_paste),
-            title: Text(l10n.pastePrivateKey),
-            onTap: () => Navigator.pop(ctx, 'paste'),
-          ),
-        ]),
+        child: SingleChildScrollView(child: _choices(ctx, (value) => Navigator.pop(ctx, value))),
       ),
     );
-    if (!context.mounted || choice == null) return;
+    if (context.mounted && choice != null) await _handleChoice(context, choice);
+  }
+
+  Future<void> _handleChoice(BuildContext context, String choice) async {
+    final l10n = AppLocalizations.of(context);
     final store = context.read<Store>();
     switch (choice) {
       case 'gen':
@@ -175,18 +187,36 @@ class KeysScreen extends StatelessWidget {
     final store = context.watch<Store>();
     return Scaffold(
       appBar: AppBar(title: Text(l10n.sshKeys)),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _add(context),
-        icon: const Icon(Icons.add),
-        label: Text(l10n.addKey),
-      ),
+      floatingActionButton: store.keys.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _add(context),
+              icon: const Icon(Icons.add),
+              label: Text(l10n.addKey),
+            ),
       body: store.keys.isEmpty
           ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(
-                  l10n.noKeysHelp,
-                  textAlign: TextAlign.center,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.key_rounded,
+                        size: 52,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(l10n.noKeysHelp, textAlign: TextAlign.center),
+                      const SizedBox(height: 24),
+                      Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: _choices(context, (value) => _handleChoice(context, value)),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             )
@@ -222,9 +252,12 @@ class KeysScreen extends StatelessWidget {
                               await store.renameKey(k, n.trim());
                             }
                           case 'delete':
-                            if (await confirm(l10n.deleteKeyTitle,
-                                l10n.deleteKeyConfirm(k.name),
-                                ok: l10n.delete, destructive: true)) {
+                            if (await confirm(
+                              l10n.deleteKeyTitle,
+                              l10n.deleteKeyConfirm(k.name),
+                              ok: l10n.delete,
+                              destructive: true,
+                            )) {
                               await store.deleteKey(k);
                             }
                         }

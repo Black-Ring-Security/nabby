@@ -990,18 +990,27 @@ class _SftpScreenState extends State<SftpScreen> {
   @override
   Widget build(BuildContext context) {
     if (widget.embedded) {
-      return Column(
-        children: [
-          _toolbar(context),
-          Expanded(
-            child: Stack(
-              children: [
-                _body(context),
-                Positioned(right: 16, bottom: 16, child: _fabColumn()),
-              ],
+      // File rows use the app theme independently of the terminal palette.
+      return Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Column(
+          children: [
+            _toolbar(context),
+            Expanded(
+              child: Stack(
+                children: [
+                  _body(context),
+                  if (_sftp != null && _error == null)
+                    PositionedDirectional(
+                      end: 16,
+                      bottom: 16,
+                      child: _fabColumn(),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
     return Scaffold(
@@ -1049,8 +1058,8 @@ class _SftpScreenState extends State<SftpScreen> {
       color: cs.surface,
       child: Column(
         children: [
-          SizedBox(
-            height: 44,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
             child: Row(
               children: [
                 const SizedBox(width: 8),
@@ -1207,7 +1216,7 @@ class _SftpScreenState extends State<SftpScreen> {
         Expanded(
           child: _error != null
               ? Center(
-                  child: Padding(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -1232,13 +1241,43 @@ class _SftpScreenState extends State<SftpScreen> {
                   onRefresh: _refresh,
                   child: ListView.builder(
                     padding: const EdgeInsets.only(bottom: 140),
-                    itemCount: visible.length + (_path == '/' ? 0 : 1),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    itemCount:
+                        (visible.isEmpty && !_loading ? 1 : visible.length) +
+                        (_path == '/' ? 0 : 1),
                     itemBuilder: (ctx, i) {
                       if (_path != '/' && i == 0) {
                         return ListTile(
                           leading: const Icon(Icons.arrow_upward),
                           title: const Text('..'),
                           onTap: () => _open(parentPath(_path)),
+                        );
+                      }
+                      if (visible.isEmpty) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 32,
+                            horizontal: 16,
+                          ),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.folder_open_rounded,
+                                size: 44,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                              const SizedBox(height: 12),
+                              if (_items.isEmpty)
+                                Text(l10n.emptyFolder)
+                              else
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      setState(() => _showHidden = true),
+                                  icon: const Icon(Icons.visibility_outlined),
+                                  label: Text(l10n.showHiddenFiles),
+                                ),
+                            ],
+                          ),
                         );
                       }
                       final e = visible[i - (_path == '/' ? 0 : 1)];
@@ -1276,7 +1315,9 @@ class _SftpScreenState extends State<SftpScreen> {
                         onTap: () => _tap(e),
                         onLongPress: () => _fileActions(e, _path),
                         trailing: IconButton(
-                          tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).showMenuTooltip,
                           icon: const Icon(Icons.more_vert),
                           onPressed: () => _fileActions(e, _path),
                         ),
@@ -1435,6 +1476,9 @@ class _TextEditorState extends State<_TextEditor> {
           },
           decoration: const InputDecoration(
             border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            filled: false,
             contentPadding: EdgeInsets.all(12),
           ),
         ),

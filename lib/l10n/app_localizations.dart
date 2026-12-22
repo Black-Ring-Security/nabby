@@ -119,7 +119,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeSearchHint.
   ///
   /// In en, this message translates to:
-  /// **'Search hosts or quick connect user@host:port'**
+  /// **'Search hosts or enter user@host'**
   String get homeSearchHint;
 
   /// No description provided for @newHost.
@@ -131,14 +131,38 @@ abstract class AppLocalizations {
   /// No description provided for @noHosts.
   ///
   /// In en, this message translates to:
-  /// **'No hosts yet'**
+  /// **'Save your first host'**
   String get noHosts;
 
   /// No description provided for @noHostsHelp.
   ///
   /// In en, this message translates to:
-  /// **'Add a host, type user@host above to quick connect, open Local Terminal / Linux env, or import Tabby from Settings.'**
+  /// **'Add an SSH connection to open a terminal or browse files with SFTP.'**
   String get noHostsHelp;
+
+  /// No description provided for @androidShell.
+  ///
+  /// In en, this message translates to:
+  /// **'Android shell'**
+  String get androidShell;
+
+  /// No description provided for @ubuntuLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Ubuntu'**
+  String get ubuntuLabel;
+
+  /// No description provided for @noFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Star a host to find it here.'**
+  String get noFavorites;
+
+  /// No description provided for @noRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Hosts you connect to will appear here.'**
+  String get noRecent;
 
   /// No description provided for @favorites.
   ///
@@ -1160,6 +1184,12 @@ abstract class AppLocalizations {
   /// **'Use global default'**
   String get useGlobalDefault;
 
+  /// No description provided for @accentColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent color'**
+  String get accentColor;
+
   /// No description provided for @tagColor.
   ///
   /// In en, this message translates to:
@@ -1837,6 +1867,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Go to path'**
   String get goToPath;
+
+  /// No description provided for @emptyFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'This folder is empty'**
+  String get emptyFolder;
 
   /// No description provided for @showHiddenFiles.
   ///

@@ -18,17 +18,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ok => 'OK';
 
   @override
-  String get homeSearchHint => 'Search hosts or quick connect user@host:port';
+  String get homeSearchHint => 'Search hosts or enter user@host';
 
   @override
   String get newHost => 'New host';
 
   @override
-  String get noHosts => 'No hosts yet';
+  String get noHosts => 'Save your first host';
 
   @override
   String get noHostsHelp =>
-      'Add a host, type user@host above to quick connect, open Local Terminal / Linux env, or import Tabby from Settings.';
+      'Add an SSH connection to open a terminal or browse files with SFTP.';
+
+  @override
+  String get androidShell => 'Android shell';
+
+  @override
+  String get ubuntuLabel => 'Ubuntu';
+
+  @override
+  String get noFavorites => 'Star a host to find it here.';
+
+  @override
+  String get noRecent => 'Hosts you connect to will appear here.';
 
   @override
   String get favorites => 'Favorites';
@@ -645,6 +657,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get useGlobalDefault => 'Use global default';
 
   @override
+  String get accentColor => 'Accent color';
+
+  @override
   String get tagColor => 'Tag color';
 
   @override
@@ -1059,6 +1074,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get goToPath => 'Go to path';
+
+  @override
+  String get emptyFolder => 'This folder is empty';
 
   @override
   String get showHiddenFiles => 'Show hidden files';

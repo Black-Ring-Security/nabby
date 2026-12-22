@@ -13,7 +13,10 @@ class SchemePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = scheme.colors;
-    TextSpan t(String s, Color col) => TextSpan(text: s, style: TextStyle(color: col));
+    TextSpan t(String s, Color col) => TextSpan(
+      text: s,
+      style: TextStyle(color: col),
+    );
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -21,38 +24,48 @@ class SchemePreview extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: Colors.white12),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text.rich(
-          TextSpan(
-            style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 12),
-            children: [
-              t('admin', c[2]),
-              t('@', scheme.foreground),
-              t('server', c[4]),
-              t(':', scheme.foreground),
-              t('~/app', c[6]),
-              t(' \$ ', scheme.foreground),
-              t('ls ', scheme.foreground),
-              t('-la', c[3]),
-              if (!compact) ...[
-                t('\ndrwxr-xr-x ', scheme.foreground),
-                t('src', c[12]),
-                t('  ', scheme.foreground),
-                t('run.sh', c[10]),
-                t('  ', scheme.foreground),
-                t('error.log', c[1]),
-                t('  ', scheme.foreground),
-                t('README', c[5]),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text.rich(
+              TextSpan(
+                style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 12),
+                children: [
+                  t('admin', c[2]),
+                  t('@', scheme.foreground),
+                  t('server', c[4]),
+                  t(':', scheme.foreground),
+                  t('~/app', c[6]),
+                  t(' \$ ', scheme.foreground),
+                  t('ls ', scheme.foreground),
+                  t('-la', c[3]),
+                  if (!compact) ...[
+                    t('\ndrwxr-xr-x ', scheme.foreground),
+                    t('src', c[12]),
+                    t('  ', scheme.foreground),
+                    t('run.sh', c[10]),
+                    t('  ', scheme.foreground),
+                    t('error.log', c[1]),
+                    t('  ', scheme.foreground),
+                    t('README', c[5]),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final col in c)
+                  Expanded(
+                    child: Container(height: compact ? 6 : 10, color: col),
+                  ),
               ],
-            ],
-          ),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        Row(children: [
-          for (final col in c)
-            Expanded(child: Container(height: compact ? 6 : 10, color: col)),
-        ]),
-      ]),
+      ),
     );
   }
 }
@@ -147,9 +160,9 @@ class _SchemePickerScreenState extends State<_SchemePickerScreen> {
                           Icon(Icons.check_circle,
                               size: 16, color: Theme.of(context).colorScheme.primary),
                         if (selected) const SizedBox(width: 6),
-                        Text(s.name,
+                        Expanded(child: Text(s.name,
                             style: TextStyle(
-                                fontWeight: selected ? FontWeight.bold : FontWeight.w500)),
+                                fontWeight: selected ? FontWeight.bold : FontWeight.w500))),
                       ]),
                     ),
                     SchemePreview(scheme: s, compact: true),

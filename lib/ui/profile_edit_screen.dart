@@ -6,9 +6,21 @@ import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
 import '../services/color_schemes.dart';
 import '../services/store.dart';
-import 'home_screen.dart' show profileColors;
+import 'color_choices.dart';
 import 'keys_screen.dart';
 import 'scheme_picker.dart';
+
+const profileColors = [
+  0xFF4E9AF1,
+  0xFF5BC0BE,
+  0xFF7BD389,
+  0xFFF4D35E,
+  0xFFF79D65,
+  0xFFEE6C4D,
+  0xFFE56B9A,
+  0xFFB388EB,
+  0xFF8D99AE,
+];
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key, this.profile});
@@ -36,11 +48,31 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   bool _forgetPassword = false;
   bool _showPassword = false;
   bool _saving = false;
+  bool _showErrors = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.profile != null) _loadStoredPassword();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _name,
+      _group,
+      _host,
+      _port,
+      _user,
+      _password,
+      _startup,
+      _keepalive,
+      _timeout,
+      _term,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _loadStoredPassword() async {
@@ -82,7 +114,21 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         !ColorSchemes.all.any((s) => s.name == p.colorScheme)) {
       p.colorScheme = null;
     }
-    if (!_form.currentState!.validate()) return;
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      setState(() => _showErrors = true);
+      final field = invalid.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (field.mounted) {
+          Scrollable.ensureVisible(
+            field.context,
+            alignment: .2,
+            duration: const Duration(milliseconds: 250),
+          );
+        }
+      });
+      return;
+    }
     setState(() => _saving = true);
     try {
       p
@@ -105,22 +151,29 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context).saveFailed('$e')),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).saveFailed('$e'))));
       return;
     }
     if (mounted) Navigator.pop(context);
   }
 
-  Widget _section(String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
-        child: Text(title.toUpperCase(),
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                letterSpacing: 1, color: Theme.of(context).colorScheme.primary)),
-      );
+  Widget _section(IconData icon, String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(0, 24, 0, 14),
+    child: Row(
+      children: [
+        Icon(icon, color: Theme.of(context).colorScheme.primary, size: 21),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -132,304 +185,322 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       final jump = store.profileById(p.jumpHostId);
       if (jump == null || _jumpWouldCycle(jump, store)) p.jumpHostId = null;
     }
-    final jumpCandidates = store.profiles
-        .where((o) => o.id != p.id && !_jumpWouldCycle(o, store))
-        .toList()
-      ..sort((a, b) =>
-          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
+    final jumpCandidates =
+        store.profiles.where((o) => o.id != p.id && !_jumpWouldCycle(o, store)).toList()
+          ..sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
     const gap = SizedBox(height: 12);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.profile == null ? l10n.newHost : l10n.editHost),
         actions: [
-          TextButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: _saving
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.check),
-            label: Text(l10n.save),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check),
+              label: Text(l10n.save),
+            ),
           ),
         ],
       ),
       body: Form(
         key: _form,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 48),
-          children: [
-            _section(l10n.connection),
-            TextFormField(
-              controller: _name,
-              decoration: InputDecoration(labelText: l10n.nameOptional),
-            ),
-            gap,
-            Row(children: [
-              Expanded(
-                flex: 3,
-                child: TextFormField(
-                  controller: _host,
-                  autocorrect: false,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(labelText: l10n.host),
-                  validator: (v) => (v == null || v.trim().isEmpty) ? l10n.required : null,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  controller: _port,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: l10n.port),
-                  validator: (v) {
-                    final n = int.tryParse(v ?? '');
-                    return (n == null || n < 1 || n > 65535) ? '1-65535' : null;
-                  },
-                ),
-              ),
-            ]),
-            gap,
-            TextFormField(
-              controller: _user,
-              autocorrect: false,
-              decoration: InputDecoration(labelText: l10n.username),
-              validator: (v) => (v == null || v.trim().isEmpty) ? l10n.required : null,
-            ),
-            gap,
-            TextFormField(
-              controller: _group,
-              decoration: InputDecoration(
-                labelText: l10n.groupOptional,
-                suffixIcon: store.groups.isEmpty
-                    ? null
-                    : PopupMenuButton<String>(
-                        icon: const Icon(Icons.arrow_drop_down),
-                        onSelected: (g) => setState(() => _group.text = g),
-                        itemBuilder: (_) => [
-                          for (final g in store.groups) PopupMenuItem(value: g, child: Text(g)),
-                        ],
+        autovalidateMode: _showErrors
+            ? AutovalidateMode.onUserInteraction
+            : AutovalidateMode.disabled,
+        // Keep every validator mounted even when Save is tapped at the bottom.
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 48),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _section(Icons.dns_outlined, l10n.connection),
+                  TextFormField(
+                    controller: _name,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(labelText: l10n.nameOptional),
+                  ),
+                  gap,
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: _host,
+                          textInputAction: TextInputAction.next,
+                          autocorrect: false,
+                          keyboardType: TextInputType.url,
+                          decoration: InputDecoration(labelText: l10n.host),
+                          validator: (v) => (v == null || v.trim().isEmpty) ? l10n.required : null,
+                        ),
                       ),
-              ),
-            ),
-            _section(l10n.authentication),
-            SegmentedButton<AuthType>(
-              segments: [
-                ButtonSegment(value: AuthType.auto, label: Text(l10n.authAuto)),
-                ButtonSegment(value: AuthType.password, label: Text(l10n.authPassword)),
-                ButtonSegment(value: AuthType.publicKey, label: Text(l10n.authKey)),
-                ButtonSegment(value: AuthType.keyboardInteractive, label: Text(l10n.authInteractive)),
-              ],
-              showSelectedIcon: false,
-              selected: {p.auth},
-              onSelectionChanged: (s) => setState(() {
-                p.auth = s.first;
-                _password.clear();
-                _forgetPassword = false;
-              }),
-            ),
-            gap,
-            if (p.auth != AuthType.publicKey) ...[
-              TextField(
-                controller: _password,
-                obscureText: !_showPassword,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: l10n.password,
-                  helperText: _hasStoredPassword
-                      ? l10n.savedPasswordHint
-                      : l10n.passwordHint,
-                  suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (_hasStoredPassword)
-                      IconButton(
-                        tooltip: l10n.forgetSavedPassword,
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => setState(() {
-                          _password.clear();
-                          _forgetPassword = true;
-                          _hasStoredPassword = false;
-                        }),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _port,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(labelText: l10n.port),
+                          validator: (v) {
+                            final n = int.tryParse(v ?? '');
+                            return (n == null || n < 1 || n > 65535) ? '1-65535' : null;
+                          },
+                        ),
                       ),
-                    IconButton(
-                      tooltip: _showPassword ? l10n.hidePassword : l10n.showPassword,
-                      icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
-                      onPressed: () => setState(() => _showPassword = !_showPassword),
-                    ),
-                  ]),
-                ),
-              ),
-              gap,
-            ],
-            if (p.auth == AuthType.auto || p.auth == AuthType.publicKey)
-              Row(children: [
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    key: ValueKey(p.keyId),
-                    initialValue: store.keyById(p.keyId)?.id,
-                    isExpanded: true,
-                    decoration: InputDecoration(labelText: l10n.privateKey),
-                    items: [
-                      DropdownMenuItem(value: null, child: Text(l10n.none)),
-                      for (final k in store.keys)
-                        DropdownMenuItem(value: k.id, child: Text('${k.name}  (${k.type})')),
                     ],
-                    validator: (v) => p.auth == AuthType.publicKey &&
-                            (v == null || store.keyById(v) == null)
-                        ? l10n.selectKeyForKeyAuth
-                        : null,
-                    onChanged: (v) => setState(() => p.keyId = v),
                   ),
-                ),
-                IconButton(
-                  tooltip: l10n.manageKeys,
-                  icon: const Icon(Icons.vpn_key_outlined),
-                  onPressed: () => Navigator.push(
-                      context, MaterialPageRoute(builder: (_) => const KeysScreen())),
-                ),
-              ]),
-            _section(l10n.jumpHostForwarding),
-            DropdownButtonFormField<String?>(
-              key: ValueKey('jump-${p.jumpHostId}'),
-              initialValue: store.profileById(p.jumpHostId)?.id,
-              isExpanded: true,
-              decoration: InputDecoration(labelText: l10n.jumpHost),
-              items: [
-                DropdownMenuItem(value: null, child: Text(l10n.noneDirect)),
-                for (final o in jumpCandidates)
-                  DropdownMenuItem(value: o.id, child: Text('${o.displayName}  ${o.address}')),
-              ],
-              onChanged: (v) => setState(() => p.jumpHostId = v),
-            ),
-            gap,
-            for (final f in p.forwards)
-              Card(
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.swap_horiz),
-                  title: Text(f.label),
-                  subtitle: f.description.isEmpty ? null : Text(f.description),
-                  onTap: () async {
-                    final edited = await editForward(context, f);
-                    if (edited != null) setState(() {});
-                  },
-                  trailing: IconButton(
-                    tooltip: l10n.removePortForward,
-                    icon: const Icon(Icons.close),
-                    onPressed: () => setState(() => p.forwards.remove(f)),
+                  gap,
+                  TextFormField(
+                    controller: _user,
+                    textInputAction: TextInputAction.next,
+                    autocorrect: false,
+                    decoration: InputDecoration(labelText: l10n.username),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? l10n.required : null,
                   ),
-                ),
-              ),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final f = await editForward(context, null);
-                if (f != null) setState(() => p.forwards.add(f));
-              },
-              icon: const Icon(Icons.add),
-              label: Text(l10n.addPortForward),
-            ),
-            _section(l10n.terminal),
-            TextFormField(
-              controller: _startup,
-              minLines: 1,
-              maxLines: 5,
-              autocorrect: false,
-              decoration: InputDecoration(
-                labelText: l10n.startupCommands,
-                helperText: l10n.startupCommandsHelp,
-              ),
-            ),
-            gap,
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.colorScheme),
-              subtitle: Text(p.colorScheme ?? l10n.useGlobalDefault),
-              trailing: p.colorScheme == null
-                  ? const Icon(Icons.chevron_right)
-                  : IconButton(
-                      tooltip: l10n.clear,
-                      icon: const Icon(Icons.close),
-                      onPressed: () => setState(() => p.colorScheme = null),
-                    ),
-              onTap: () async {
-                final s = await pickScheme(context, p.colorScheme, allowDefault: true);
-                if (s != null) {
-                  setState(() => p.colorScheme = s.isEmpty ? null : s);
-                }
-              },
-            ),
-            if (p.colorScheme != null)
-              SchemePreview(scheme: ColorSchemes.byName(p.colorScheme)),
-            gap,
-            Text(l10n.tagColor),
-            const SizedBox(height: 8),
-            Wrap(spacing: 10, runSpacing: 10, children: [
-              Semantics(
-                button: true,
-                selected: p.color == null,
-                label: l10n.none,
-                child: GestureDetector(
-                  onTap: () => setState(() => p.color = null),
-                  child: CircleAvatar(
-                    radius: 16,
-                    backgroundColor:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
-                    child: Icon(
-                      p.color == null ? Icons.check : Icons.block,
-                      size: 16,
-                      color: Theme.of(context).colorScheme.outline,
+                  gap,
+                  TextFormField(
+                    controller: _group,
+                    decoration: InputDecoration(
+                      labelText: l10n.groupOptional,
+                      suffixIcon: store.groups.isEmpty
+                          ? null
+                          : PopupMenuButton<String>(
+                              icon: const Icon(Icons.arrow_drop_down),
+                              onSelected: (g) => setState(() => _group.text = g),
+                              itemBuilder: (_) => [
+                                for (final g in store.groups)
+                                  PopupMenuItem(value: g, child: Text(g)),
+                              ],
+                            ),
                     ),
                   ),
-                ),
-              ),
-              for (final c in profileColors)
-                Semantics(
-                  button: true,
-                  selected: p.color == c,
-                  label: l10n.tagColor,
-                  child: GestureDetector(
-                    onTap: () => setState(() => p.color = c),
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Color(c),
-                      child: p.color == c ? const Icon(Icons.check, size: 18, color: Colors.white) : null,
+                  _section(Icons.lock_outline_rounded, l10n.authentication),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final type in AuthType.values)
+                        ChoiceChip(
+                          label: Text(switch (type) {
+                            AuthType.auto => l10n.authAuto,
+                            AuthType.password => l10n.authPassword,
+                            AuthType.publicKey => l10n.authKey,
+                            AuthType.keyboardInteractive => l10n.authInteractive,
+                          }),
+                          selected: p.auth == type,
+                          showCheckmark: false,
+                          onSelected: (_) {
+                            if (p.auth == type) return;
+                            setState(() {
+                              p.auth = type;
+                              _password.clear();
+                              _forgetPassword = false;
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                  gap,
+                  if (p.auth != AuthType.publicKey) ...[
+                    TextField(
+                      controller: _password,
+                      obscureText: !_showPassword,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: InputDecoration(
+                        labelText: l10n.password,
+                        helperText: _hasStoredPassword ? l10n.savedPasswordHint : l10n.passwordHint,
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_hasStoredPassword)
+                              IconButton(
+                                tooltip: l10n.forgetSavedPassword,
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () => setState(() {
+                                  _password.clear();
+                                  _forgetPassword = true;
+                                  _hasStoredPassword = false;
+                                }),
+                              ),
+                            IconButton(
+                              tooltip: _showPassword ? l10n.hidePassword : l10n.showPassword,
+                              icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+                              onPressed: () => setState(() => _showPassword = !_showPassword),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    gap,
+                  ],
+                  if (p.auth == AuthType.auto || p.auth == AuthType.publicKey)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String?>(
+                            key: ValueKey(p.keyId),
+                            initialValue: store.keyById(p.keyId)?.id,
+                            isExpanded: true,
+                            decoration: InputDecoration(labelText: l10n.privateKey),
+                            items: [
+                              DropdownMenuItem(value: null, child: Text(l10n.none)),
+                              for (final k in store.keys)
+                                DropdownMenuItem(
+                                  value: k.id,
+                                  child: Text('${k.name}  (${k.type})'),
+                                ),
+                            ],
+                            validator: (v) =>
+                                p.auth == AuthType.publicKey &&
+                                    (v == null || store.keyById(v) == null)
+                                ? l10n.selectKeyForKeyAuth
+                                : null,
+                            onChanged: (v) => setState(() => p.keyId = v),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: l10n.manageKeys,
+                          icon: const Icon(Icons.vpn_key_outlined),
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const KeysScreen()),
+                          ),
+                        ),
+                      ],
+                    ),
+                  _section(Icons.alt_route, l10n.jumpHostForwarding),
+                  DropdownButtonFormField<String?>(
+                    key: ValueKey('jump-${p.jumpHostId}'),
+                    initialValue: store.profileById(p.jumpHostId)?.id,
+                    isExpanded: true,
+                    decoration: InputDecoration(labelText: l10n.jumpHost),
+                    items: [
+                      DropdownMenuItem(value: null, child: Text(l10n.noneDirect)),
+                      for (final o in jumpCandidates)
+                        DropdownMenuItem(
+                          value: o.id,
+                          child: Text('${o.displayName}  ${o.address}'),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => p.jumpHostId = v),
+                  ),
+                  gap,
+                  for (final f in p.forwards)
+                    Card(
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.swap_horiz),
+                        title: Text(f.label),
+                        subtitle: f.description.isEmpty ? null : Text(f.description),
+                        onTap: () async {
+                          final edited = await editForward(context, f);
+                          if (edited != null) setState(() {});
+                        },
+                        trailing: IconButton(
+                          tooltip: l10n.removePortForward,
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setState(() => p.forwards.remove(f)),
+                        ),
+                      ),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final f = await editForward(context, null);
+                      if (f != null) setState(() => p.forwards.add(f));
+                    },
+                    icon: const Icon(Icons.add),
+                    label: Text(l10n.addPortForward),
+                  ),
+                  _section(Icons.terminal_rounded, l10n.terminal),
+                  TextFormField(
+                    controller: _startup,
+                    minLines: 1,
+                    maxLines: 5,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: l10n.startupCommands,
+                      helperText: l10n.startupCommandsHelp,
                     ),
                   ),
-                ),
-            ]),
-            _section(l10n.advanced),
-            Row(children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _keepalive,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: l10n.keepalive),
-                  validator: (v) {
-                    final n = int.tryParse(v ?? '');
-                    return (n == null || n < 0 || n > 86400) ? '0-86400' : null;
-                  },
-                ),
+                  gap,
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.colorScheme),
+                    subtitle: Text(p.colorScheme ?? l10n.useGlobalDefault),
+                    trailing: p.colorScheme == null
+                        ? const Icon(Icons.chevron_right)
+                        : IconButton(
+                            tooltip: l10n.clear,
+                            icon: const Icon(Icons.close),
+                            onPressed: () => setState(() => p.colorScheme = null),
+                          ),
+                    onTap: () async {
+                      final s = await pickScheme(context, p.colorScheme, allowDefault: true);
+                      if (s != null) {
+                        setState(() => p.colorScheme = s.isEmpty ? null : s);
+                      }
+                    },
+                  ),
+                  if (p.colorScheme != null)
+                    SchemePreview(scheme: ColorSchemes.byName(p.colorScheme)),
+                  gap,
+                  Text(l10n.tagColor),
+                  const SizedBox(height: 8),
+                  ColorChoices(
+                    colors: profileColors,
+                    selected: p.color,
+                    label: l10n.tagColor,
+                    noneLabel: l10n.none,
+                    onSelected: (color) => setState(() => p.color = color),
+                  ),
+                  _section(Icons.tune, l10n.advanced),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _keepalive,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(labelText: l10n.keepalive),
+                          validator: (v) {
+                            final n = int.tryParse(v ?? '');
+                            return (n == null || n < 0 || n > 86400) ? '0-86400' : null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _timeout,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(labelText: l10n.timeout),
+                          validator: (v) {
+                            final n = int.tryParse(v ?? '');
+                            return (n == null || n < 1 || n > 65535) ? '1-65535' : null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  gap,
+                  TextFormField(
+                    controller: _term,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'TERM'),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  controller: _timeout,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: l10n.timeout),
-                  validator: (v) {
-                    final n = int.tryParse(v ?? '');
-                    return (n == null || n < 1 || n > 65535) ? '1-65535' : null;
-                  },
-                ),
-              ),
-            ]),
-            gap,
-            TextFormField(
-              controller: _term,
-              autocorrect: false,
-              decoration: const InputDecoration(labelText: 'TERM'),
             ),
-          ],
+          ),
         ),
       ),
     );

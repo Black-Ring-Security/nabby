@@ -18,17 +18,29 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ok => 'حسناً';
 
   @override
-  String get homeSearchHint => 'ابحث عن خادم أو اتصل سريعاً user@host:port';
+  String get homeSearchHint => 'ابحث أو أدخل user@host';
 
   @override
   String get newHost => 'خادم جديد';
 
   @override
-  String get noHosts => 'لا توجد خوادم بعد';
+  String get noHosts => 'أضف خادمك الأول';
 
   @override
   String get noHostsHelp =>
-      'أضف خادماً، أو اكتب user@host أعلاه للاتصال السريع، أو افتح الطرفية المحلية / بيئة Linux، أو استورد Tabby من الإعدادات.';
+      'أضف اتصال SSH لفتح الطرفية أو تصفح الملفات عبر SFTP.';
+
+  @override
+  String get androidShell => 'صدفة Android';
+
+  @override
+  String get ubuntuLabel => 'أوبونتو';
+
+  @override
+  String get noFavorites => 'ضع نجمة على خادم ليظهر هنا.';
+
+  @override
+  String get noRecent => 'ستظهر هنا الخوادم التي تتصل بها.';
 
   @override
   String get favorites => 'المفضلة';
@@ -669,6 +681,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get useGlobalDefault => 'استخدام الافتراضي العام';
 
   @override
+  String get accentColor => 'لون التمييز';
+
+  @override
   String get tagColor => 'لون الوسم';
 
   @override
@@ -1084,6 +1099,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get goToPath => 'الانتقال إلى مسار';
+
+  @override
+  String get emptyFolder => 'هذا المجلد فارغ';
 
   @override
   String get showHiddenFiles => 'إظهار الملفات المخفية';

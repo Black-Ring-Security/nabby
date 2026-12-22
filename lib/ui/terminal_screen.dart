@@ -685,7 +685,7 @@ class _SessionView extends StatelessWidget {
   }
 }
 
-class _TabStrip extends StatelessWidget {
+class _TabStrip extends StatefulWidget {
   const _TabStrip({
     required this.manager,
     required this.onClose,
@@ -699,13 +699,54 @@ class _TabStrip extends StatelessWidget {
   final Widget menu;
 
   @override
+  State<_TabStrip> createState() => _TabStripState();
+}
+
+class _TabStripState extends State<_TabStrip> {
+  final _scroll = ScrollController();
+  static const _extent = 148.0;
+  (SessionTab?, int, double)? _selection;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // Reveal a new selection, but let the user browse other tabs without
+  // snapping back when the session publishes a status or title update.
+  void _revealActiveTab(double width) {
+    final manager = widget.manager;
+    final selection = (manager.active, manager.activeIndex, width);
+    if (_selection == selection) return;
+    _selection = selection;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _selection != selection) return;
+      final position = _scroll.position;
+      final start = selection.$2 * _extent;
+      final end = start + _extent;
+      final offset = position.pixels;
+      final target = start < offset || _extent > position.viewportDimension
+          ? start
+          : end > offset + position.viewportDimension
+          ? end - position.viewportDimension
+          : offset;
+      if (offset != target) {
+        _scroll.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final manager = widget.manager;
+    _revealActiveTab(MediaQuery.sizeOf(context).width);
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     return Material(
       color: cs.surface,
       child: SizedBox(
-        height: 44,
+        height: 48,
         child: Row(
           children: [
             IconButton(
@@ -715,6 +756,8 @@ class _TabStrip extends StatelessWidget {
             ),
             Expanded(
               child: ReorderableListView.builder(
+                scrollController: _scroll,
+                itemExtent: _extent,
                 scrollDirection: Axis.horizontal,
                 buildDefaultDragHandles: false,
                 itemCount: manager.sessions.length,
@@ -732,57 +775,60 @@ class _TabStrip extends StatelessWidget {
                   return ReorderableDelayedDragStartListener(
                     key: ObjectKey(s),
                     index: i,
-                    child: GestureDetector(
-                      onTap: () => manager.activate(i),
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 180),
-                        margin: const EdgeInsets.symmetric(
-                          horizontal: 2,
-                          vertical: 4,
-                        ),
-                        padding: const EdgeInsets.only(left: 10),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? cs.primary.withValues(alpha: 0.18)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border(
-                            bottom: BorderSide(
-                              color: selected ? tag : Colors.transparent,
-                              width: 2,
+                    child: Semantics(
+                      selected: selected,
+                      button: true,
+                      child: GestureDetector(
+                        onTap: () => manager.activate(i),
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(
+                            horizontal: 2,
+                            vertical: 4,
+                          ),
+                          padding: const EdgeInsetsDirectional.only(start: 10),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? cs.primary.withValues(alpha: 0.18)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border(
+                              bottom: BorderSide(
+                                color: selected ? tag : Colors.transparent,
+                                width: 2,
+                              ),
                             ),
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.circle, size: 8, color: dot),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                s.title,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.normal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.circle, size: 8, color: dot),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  s.title,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Semantics(
-                              button: true,
-                              label: l10n.closeTab,
-                              child: InkWell(
-                                onTap: () => onClose(s),
-                                child: const SizedBox(
-                                  width: 40,
-                                  height: 40,
-                                  child: Icon(Icons.close, size: 14),
+                              Semantics(
+                                button: true,
+                                label: l10n.closeTab,
+                                child: InkWell(
+                                  onTap: () => widget.onClose(s),
+                                  child: const SizedBox(
+                                    width: 40,
+                                    height: 40,
+                                    child: Icon(Icons.close, size: 14),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -793,9 +839,9 @@ class _TabStrip extends StatelessWidget {
             IconButton(
               tooltip: l10n.newTab,
               icon: const Icon(Icons.add, size: 20),
-              onPressed: onNew,
+              onPressed: widget.onNew,
             ),
-            menu,
+            widget.menu,
           ],
         ),
       ),

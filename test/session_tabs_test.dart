@@ -95,6 +95,18 @@ void main() {
     await tester.pump();
     expect(manager.activeIndex, 0);
     expect(stack().index, 0);
+    // Newly opened tabs can be far outside the list's layout cache.
+    for (var i = 0; i < 12; i++) {
+      manager.sessions.add(FakeTab(profile, 'tab $i'));
+    }
+    manager.activate(manager.sessions.length - 1);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('tab 11').hitTestable(), findsOneWidget);
+    manager.activate(0);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('first').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
