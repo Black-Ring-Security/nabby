@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.1.6
+
+Play and GitHub release for version code 8. This build includes everything that landed after 1.1.5.
+
 ### Workspace and daily use
 
 - Search saved connections, paste an SSH address, or resume a terminal from the hosts screen. The new tab sheet also opens SFTP and local sessions.
