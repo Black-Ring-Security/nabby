@@ -1,51 +1,90 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nabby - SSH &amp; SFTP client for Android</title>
-  <meta name="description" content="Free, open source SSH terminal and SFTP file manager for Android, inspired by Tabby.">
+  <meta name="color-scheme" content="dark light">
+  <title>Nabby · SSH terminal and SFTP for Android</title>
+  <meta name="description" content="Open SSH tabs, search terminal output and transfer files with SFTP. Free and open source for Android, in English and Arabic.">
+  <link rel="alternate" hreflang="en" href="index.html">
+  <link rel="alternate" hreflang="ar" href="ar.html">
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
+  <script src="previews.js" defer></script>
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <img src="assets/icon.png" alt="">
-      <div>
-        <h1>Nabby</h1>
-        <p>Edit BY Black Ring Security</p>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap top">
+    <a class="brand" href="index.html" dir="ltr"><img src="assets/icon.png" alt="" width="40" height="40">Nabby</a>
+    <nav aria-label="Main">
+      <a class="source" href="https://github.com/Black-Ring-Security/nabby">Source code <span aria-hidden="true">↗</span></a>
+      <a lang="ar" hreflang="ar" href="ar.html">العربية</a>
+    </nav>
+  </header>
+  <main class="wrap" id="main">
+    <section class="showcase" aria-labelledby="title">
+      <div class="intro">
+        <p class="eyebrow">Free and open source</p>
+        <h1 id="title">SSH &amp; SFTP<br><span>for Android</span></h1>
+        <p class="lead">Check a log, edit a config file and return to the same shell. Nabby keeps your servers and files together in tabs on your phone.</p>
+        <div class="downloads">
+          <a class="primary" href="https://play.google.com/store/apps/details?id=com.blackringsecurity.nabby">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.7a1 1 0 0 1 1.5-.9l14.3 8.4a1 1 0 0 1 0 1.6L6.5 21.2a1 1 0 0 1-1.5-.9Z"/></svg>
+            Google Play
+          </a>
+          <a href="https://github.com/Black-Ring-Security/nabby/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            Download APK
+          </a>
+        </div>
+        <div class="chooser">
+          <nav aria-label="App previews">
+            <a href="assets/resume.png" aria-current="true" data-alt="Web server connected, with an open terminal in the session dock" data-description="Pick up an open session or find a server by name, address or group.">Hosts</a>
+            <a href="assets/terminal.png" data-alt="Two matching lines in terminal history" data-description="Search scrollback, jump between matches and check a paste before sending multiple lines.">Terminal</a>
+            <a href="assets/files.png" data-alt="SFTP folder and a file download in progress" data-description="Jump back to the last folder, edit text and cancel individual uploads or downloads.">Files</a>
+            <a href="assets/settings.png" data-alt="Light theme settings with a terminal color preview" data-description="Preview your font, cursor and colors. Set a different scheme for each host.">Settings</a>
+          </nav>
+          <p id="caption" aria-live="polite">Pick up an open session or find a server by name, address or group.</p>
+        </div>
       </div>
-    </header>
-
-    <img class="hero" src="assets/feature.png" alt="Nabby - SSH &amp; SFTP client">
-
-    <p>Free and open source SSH terminal and SFTP file manager for Android, inspired by the
-      <a href="https://tabby.sh">Tabby</a> desktop terminal. No ads, no tracking, no accounts.</p>
-
-    <div class="buttons">
-      <a class="btn primary" href="https://play.google.com/store/apps/details?id=com.blackringsecurity.nabby">Get it on Google Play</a>
-      <a class="btn" href="https://github.com/Black-Ring-Security/nabby/releases/latest">Download APK</a>
-      <a class="btn" href="https://github.com/Black-Ring-Security/nabby">Source code</a>
-    </div>
-
-    <div class="grid">
-      <div class="card"><h3>Terminal</h3><p>xterm-256color, tabs, extra keys bar with sticky CTRL/ALT, pinch to zoom.</p></div>
-      <div class="card"><h3>SFTP</h3><p>Opens as a tab, remembers the last folder. Browse, upload, download into Download/Nabby, edit, rename and chmod.</p></div>
-      <div class="card"><h3>Keys &amp; 2FA</h3><p>Ed25519, RSA, ECDSA keys, keyboard-interactive login, key generation.</p></div>
-      <div class="card"><h3>Secure storage</h3><p>Secrets encrypted with the Android Keystore. Host key verification and passphrase-encrypted key backups.</p></div>
-      <div class="card"><h3>App lock</h3><p>Optional fingerprint, face or device PIN lock. Sessions keep running while the app is locked.</p></div>
-      <div class="card"><h3>Languages</h3><p>English and Arabic, with right-to-left layout and a System / English / Arabic setting.</p></div>
-      <div class="card"><h3>Tunnels</h3><p>Jump hosts plus local, remote and SOCKS5 port forwarding.</p></div>
-      <div class="card"><h3>190+ themes</h3><p>All of Tabby's color schemes, per-host themes, dark and light mode.</p></div>
-    </div>
-
-    <footer>
-      <a href="privacy.html">Privacy policy</a> ·
-      <a href="https://github.com/Black-Ring-Security/nabby/issues">Support</a> ·
-      MIT License © 2026 Black Ring Security.
-      Not affiliated with the Tabby project.
-    </footer>
-  </div>
+      <div class="display">
+        <a class="phone" href="assets/resume.png" aria-describedby="caption">
+          <img id="preview" src="assets/resume.png" alt="Web server connected, with an open terminal in the session dock" width="780" height="1688">
+        </a>
+      </div>
+    </section>
+    <section class="help" aria-labelledby="help-title">
+      <div>
+        <h2 id="help-title">Getting started</h2>
+        <p>No Nabby account required.</p>
+      </div>
+      <div class="questions">
+        <details>
+          <summary>How do I connect to a server?</summary>
+          <p>Enter <code>user@host:port</code> in the search field or choose <strong>New host</strong>. You can use a password, a private key or keyboard-interactive sign-in. Compare the server fingerprint with a trusted copy before accepting it.</p>
+        </details>
+        <details>
+          <summary>Can I switch apps during a session?</summary>
+          <p>Yes. Enable <strong>Stay connected in background</strong> in Settings. A notification shows active sessions. Connectivity and Android power management can still interrupt a connection.</p>
+        </details>
+        <details>
+          <summary>Can I work without a server?</summary>
+          <p>Open <strong>Local Terminal</strong> for an Android shell. For a separate Ubuntu environment, choose <strong>Linux env</strong>. Its first installation needs an internet connection.</p>
+        </details>
+        <details>
+          <summary>What does a backup include?</summary>
+          <p>The JSON file contains readable host details, startup commands, forwarding rules, fingerprints and settings. Saved login passwords are excluded. If you include private keys, the backup passphrase protects only those keys and their saved passphrases.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span dir="ltr">© 2026 Black Ring Security</span>
+    <nav aria-label="More links">
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/Black-Ring-Security/nabby/issues">Support</a>
+      <a href="https://github.com/Black-Ring-Security/nabby/blob/main/LICENSE">MIT license</a>
+    </nav>
+  </footer>
 </body>
 </html>

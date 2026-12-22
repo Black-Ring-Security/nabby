@@ -5,18 +5,30 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import java.util.Locale
+
+/** Resolve notification strings using the language selected inside Nabby. */
+internal fun Context.notificationContext(language: String?): Context {
+    if (language != "ar" && language != "en") return this
+    val config = Configuration(resources.configuration)
+    config.setLocale(Locale.forLanguageTag(language))
+    return createConfigurationContext(config)
+}
 
 /** Foreground service that keeps the process (and its SSH sockets) alive in the background. */
 class SshKeepAliveService : Service() {
     companion object {
         const val EXTRA_COUNT = "count"
+        const val EXTRA_LANGUAGE = "language"
         const val ACTION_DISCONNECT_ALL = "com.blackringsecurity.nabby.DISCONNECT_ALL"
         private const val CHANNEL_ID = "ssh_sessions"
         private const val NOTIFICATION_ID = 1
@@ -46,7 +58,7 @@ class SshKeepAliveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = buildNotification(count)
+        val notification = buildNotification(count, intent?.getStringExtra(EXTRA_LANGUAGE))
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -70,7 +82,9 @@ class SshKeepAliveService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nabby:ssh")
             .apply { setReferenceCounted(false) }
             .also { wakeLock = it }
-        if (!lock.isHeld) lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+        // A renewal runs before the previous timeout. Skipping a held lock
+        // here would leave a gap until the next scheduled renewal.
+        lock.acquire(WAKE_LOCK_TIMEOUT_MS)
     }
 
     private fun releaseWakeLock() {
@@ -79,11 +93,13 @@ class SshKeepAliveService : Service() {
         wakeLock = null
     }
 
-    private fun buildNotification(count: Int): Notification {
+    private fun buildNotification(count: Int, language: String?): Notification {
+        val localized = notificationContext(language)
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "SSH sessions", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, localized.getString(R.string.session_channel),
+                    NotificationManager.IMPORTANCE_LOW)
             )
         }
         val open = PendingIntent.getActivity(
@@ -98,7 +114,10 @@ class SshKeepAliveService : Service() {
                 .setAction(ACTION_DISCONNECT_ALL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val action = Notification.Action.Builder(null, "Disconnect all", disconnect).build()
+        val action = Notification.Action.Builder(null,
+            localized.getString(R.string.disconnect_all), disconnect).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAuthenticationRequired(true)
+        }.build()
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -108,8 +127,9 @@ class SshKeepAliveService : Service() {
         return builder
             .setSmallIcon(R.drawable.ic_stat_terminal)
             .addAction(action)
-            .setContentTitle("Nabby")
-            .setContentText(if (count == 1) "1 SSH session connected" else "$count SSH sessions connected")
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(localized.resources.getQuantityString(R.plurals.active_sessions, count, count))
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .setOngoing(true)
             .build()

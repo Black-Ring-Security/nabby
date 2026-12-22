@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_channel">Active sessions</string>
+    <string name="disconnect_all">Disconnect all</string>
+    <plurals name="active_sessions">
+        <item quantity="one">1 active session</item>
+        <item quantity="other">%1$d active sessions</item>
+    </plurals>
+    <string name="alert_channel">Connection alerts</string>
+    <string name="alert_description">When an SSH session closes in the background</string>
+    <string name="session_closed">SSH session ended</string>
+    <string name="disconnected_from">Disconnected from %1$s</string>
+    <string name="open_to_reconnect">Open Nabby to reconnect.</string>
+</resources>

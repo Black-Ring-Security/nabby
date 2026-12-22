@@ -501,8 +501,12 @@ class _SftpBrowserState extends State<SftpBrowser> {
               ? null
               : DateTime.fromMillisecondsSinceEpoch(time * 1000);
           final localizations = MaterialLocalizations.of(ctx);
+          final size = formatSize(entry.attr.size);
           final parts = [
-            if (!dir && entry.attr.size != null) formatSize(entry.attr.size),
+            if (!dir && size.isNotEmpty)
+              Directionality.of(ctx) == TextDirection.rtl
+                  ? '\u2066$size\u2069'
+                  : size,
             if (date != null) localizations.formatShortDate(date),
             if (date != null)
               localizations.formatTimeOfDay(

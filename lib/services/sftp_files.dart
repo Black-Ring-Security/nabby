@@ -4,6 +4,8 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:uuid/uuid.dart';
 
+import 'sftp_transfer.dart';
+
 String joinPath(String dir, String name) =>
     dir.endsWith('/') ? '$dir$name' : '$dir/$name';
 
@@ -96,8 +98,9 @@ Future<void> writeRemoteFile(
   required int? length,
   required SftpFileAttrs? original,
   Uint8List? originalBytes,
-  void Function(int)? onProgress,
+  Transfer? transfer,
 }) async {
+  transfer?.checkCancelled();
   if (original != null && !original.isFile) throw const RemoteFileChanged();
   final temp = joinPath(parentPath(path), '.nabby-${const Uuid().v4()}.tmp');
   final file = await sftp.open(
@@ -118,10 +121,13 @@ Future<void> writeRemoteFile(
     }
     var consumed = 0;
     final counted = bytes.map((chunk) {
+      transfer?.checkCancelled();
       consumed += chunk.length;
       return chunk;
     });
-    await file.write(counted, onProgress: onProgress).done;
+    transfer?.checkCancelled();
+    await file.write(counted, onProgress: transfer?.update).done;
+    transfer?.checkCancelled();
     final size = (await file.stat()).size;
     if ((length != null && length != consumed) ||
         (size != null && size != consumed)) {
@@ -143,6 +149,7 @@ Future<void> writeRemoteFile(
         await existing.close();
       }
     }
+    transfer?.beginFinalizing();
     await sftp.rename(temp, path);
     published = true;
   } finally {

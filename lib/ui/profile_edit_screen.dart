@@ -198,11 +198,18 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         password = '';
       }
       await store.saveProfile(saved, password: password);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
+      final strings = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).preferencesError)),
+        SnackBar(
+          content: Text(
+            error is CredentialSaveFailure
+                ? strings.hostPasswordFailed
+                : strings.hostSaveFailed,
+          ),
+        ),
       );
       return;
     }

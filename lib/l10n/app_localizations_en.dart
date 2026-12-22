@@ -473,14 +473,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exportBackupHelp =>
-      'Hosts, known hosts and settings are exported. Saved passwords are never exported.';
+      'Anyone with this file can read host details, startup commands, fingerprints and settings. Saved login passwords are excluded.';
 
   @override
   String get includePrivateKeys => 'Include private keys';
 
   @override
   String get includePrivateKeysSubtitle =>
-      'Encrypted with a passphrase you choose';
+      'Your backup passphrase encrypts only the keys and their saved passphrases.';
 
   @override
   String get backupPassphraseMin => 'Backup passphrase (min 8 characters)';
@@ -1461,4 +1461,103 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get credentialNotSaved =>
       'Couldn’t remember this credential on your device.';
+
+  @override
+  String get publicKeyLabel => 'Public key';
+
+  @override
+  String get keyCreationFailed =>
+      'Couldn’t generate or save the key. Check your device storage and try again.';
+
+  @override
+  String get keyActionFailed => 'Couldn’t complete this key action. Try again.';
+
+  @override
+  String get allowPasteKey => 'Paste your OpenSSH or PEM private key.';
+
+  @override
+  String get hostSaveFailed =>
+      'Couldn’t save this host. Check device storage and try again.';
+
+  @override
+  String get changeSearch => 'Try another name or clear the filters.';
+
+  @override
+  String get hostPasswordFailed =>
+      'Host saved. The password change couldn’t be saved.';
+
+  @override
+  String get hostActionFailed => 'Couldn’t update this host. Please try again.';
+
+  @override
+  String get hostKeySaveFailed =>
+      'Couldn’t save this fingerprint. Verify it again next time.';
+
+  @override
+  String get backupPassphraseMismatch => 'Passphrases don’t match.';
+
+  @override
+  String get backupPassphraseShort => 'Use at least 8 characters.';
+
+  @override
+  String get updateBusy => 'An update check or download is in progress.';
+
+  @override
+  String get updatesViaPlay => 'Updates are available through Google Play.';
+
+  @override
+  String get updateCheckFailed =>
+      'Couldn’t check for updates. Try again later.';
+
+  @override
+  String get updateLatest => 'You have the latest version.';
+
+  @override
+  String get updateAvailable => 'Update available';
+
+  @override
+  String get updateReady => 'Update ready';
+
+  @override
+  String get updateReview => 'Review';
+
+  @override
+  String get updateDownload => 'Download';
+
+  @override
+  String get updateInBackground =>
+      'Download the update in the background? You can keep using Nabby until you choose to restart.';
+
+  @override
+  String get updateRestart => 'Restart Nabby to install the update?';
+
+  @override
+  String get updateRestartWithTabs =>
+      'Restarting closes all tabs and stops file transfers. Save your work before installing the update.';
+
+  @override
+  String get updateFailed =>
+      'Couldn’t install the update. Try again from Google Play.';
+
+  @override
+  String get updateOnPlay => 'An update is available on Google Play.';
+
+  @override
+  String cancelTransfer(String name) {
+    return 'Cancel transfer of $name';
+  }
+
+  @override
+  String get cancellingTransfer => 'Cancelling…';
+
+  @override
+  String get transferCancelled => 'Transfer cancelled';
+
+  @override
+  String get finishingTransfer => 'Finishing…';
+
+  @override
+  String transferSpeed(String size) {
+    return '$size/s';
+  }
 }

@@ -136,7 +136,14 @@ class SshConnector {
               previous: known,
             );
             if (decision == HostKeyDecision.acceptAndSave) {
-              await store.setKnownHost(hostPort, type, fp);
+              try {
+                await store.setKnownHost(hostPort, type, fp);
+              } catch (_) {
+                // The user accepted this connection. A failed write must
+                // cause a fresh verification on the next connection.
+                final strings = dialogStrings;
+                if (strings != null) toast(strings.hostKeySaveFailed);
+              }
             }
             if (decision == HostKeyDecision.reject) {
               log?.call('Host key rejected');

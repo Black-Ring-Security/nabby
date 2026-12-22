@@ -109,8 +109,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       _clearSearch();
       _connect(quick);
-    } catch (e) {
-      toast(l10n.quickConnectFailed('$e'));
+    } catch (_) {
+      toast(l10n.hostSaveFailed);
     } finally {
       if (mounted) setState(() => _quickBusy = false);
     }

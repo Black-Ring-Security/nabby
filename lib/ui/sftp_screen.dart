@@ -15,41 +15,15 @@ import '../models/profile.dart';
 import '../services/downloads.dart';
 import '../services/session.dart';
 import '../services/sftp_files.dart';
+import '../services/sftp_transfer.dart';
 import '../services/ssh_connector.dart';
 import '../services/store.dart';
 import 'dialogs.dart';
 import 'sftp_browser.dart';
+import 'transfer_tile.dart';
 
 export '../services/sftp_files.dart' show joinPath, parentPath;
 export 'sftp_browser.dart' show formatSize;
-
-class Transfer extends ChangeNotifier {
-  Transfer(this.name, this.upload, this.total);
-  final String name;
-  final bool upload;
-  final int? total;
-  int done = 0;
-  bool finished = false;
-  bool cancelled = false;
-  String? error;
-
-  double? get progress {
-    final t = total;
-    if (t == null || t <= 0) return null;
-    return (done / t).clamp(0.0, 1.0);
-  }
-
-  void update(int d) {
-    done = d;
-    notifyListeners();
-  }
-
-  void finish([String? err]) {
-    finished = true;
-    error = err;
-    notifyListeners();
-  }
-}
 
 /// SFTP file browser, like Tabby's SFTP panel.
 class SftpScreen extends StatefulWidget {
@@ -286,17 +260,14 @@ class _SftpScreenState extends State<SftpScreen> {
   /// after it finishes, so its error (if any) is still shown.
   void _trackTransfer(Transfer t) {
     if (!mounted) return;
-    setState(() => _transfers.add(t));
+    setState(() => _transfers.insert(0, t));
     widget.session?.setTransferring(true);
     void onChange() {
       if (!t.finished) return;
       t.removeListener(onChange);
       if (!mounted) return;
-      setState(() {
-        if (t.cancelled) _transfers.remove(t);
-      });
       widget.session?.setTransferring(_transfers.any((t) => !t.finished));
-      if (t.error != null || t.cancelled) return;
+      if (t.error != null) return;
       late final Timer timer;
       timer = Timer(const Duration(seconds: 3), () {
         _cleanupTimers.remove(timer);
@@ -316,15 +287,19 @@ class _SftpScreenState extends State<SftpScreen> {
     _trackTransfer(transfer);
     Directory? folder;
     String? failure;
+    var dismissed = false;
     try {
       // Separate downloads, even in different tabs, never share a temp path.
       final cache = await getTemporaryDirectory();
       folder = await cache.createTemp('nabby-sftp-');
       final name = e.filename.replaceAll('\\', '_');
       final file = File(joinPath(folder.path, name));
+      transfer.checkCancelled();
       final remote = await sftp.open(joinPath(dir, e.filename));
       try {
         final size = (await remote.stat()).size;
+        transfer.checkCancelled();
+        transfer.total = size;
         final count = await remote.downloadTo(
           file.openWrite(),
           length: size,
@@ -338,20 +313,22 @@ class _SftpScreenState extends State<SftpScreen> {
         await remote.close();
       }
       if (!mounted) return;
+      transfer.beginFinalizing();
       if (share) {
         final result = await SharePlus.instance.share(
           ShareParams(files: [XFile(file.path)]),
         );
-        transfer.cancelled = result.status == ShareResultStatus.dismissed;
+        dismissed = result.status == ShareResultStatus.dismissed;
       } else {
         final saved = await DownloadsSaver.save(file.path, name);
         if (saved == null) {
-          transfer.cancelled = true;
+          dismissed = true;
         } else {
           toast(l10n.savedTo(saved));
         }
       }
     } catch (err) {
+      if (transfer.cancelled) return;
       failure = _msg(err);
       if (mounted) {
         toast(
@@ -360,7 +337,7 @@ class _SftpScreenState extends State<SftpScreen> {
       }
     } finally {
       // Keep the transfer visible until Android has finished with the file.
-      transfer.finish(failure);
+      transfer.finish(error: failure, dismissed: dismissed);
       try {
         await folder?.delete(recursive: true);
       } catch (_) {}
@@ -490,14 +467,18 @@ class _SftpScreenState extends State<SftpScreen> {
             f.readAsByteStream(),
             length: length,
             original: existing,
-            onProgress: transfer.update,
+            transfer: transfer,
           );
           transfer.finish();
         } catch (err) {
+          if (transfer != null && transfer.cancelled) {
+            transfer.finish();
+            continue;
+          }
           final message = err is RemoteFileChanged
               ? l10n.uploadConflict
               : _msg(err);
-          transfer?.finish(message);
+          transfer?.finish(error: message);
           toast(l10n.uploadFailed(f.name, message));
         }
       }
@@ -903,64 +884,19 @@ class _SftpScreenState extends State<SftpScreen> {
     }
   }
 
-  Widget _transferList() {
-    final l10n = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
-    return ListView.builder(
-      shrinkWrap: true,
-      itemCount: _transfers.length,
-      itemBuilder: (_, i) {
-        final t = _transfers[i];
-        return ListenableBuilder(
-          key: ObjectKey(t),
-          listenable: t,
-          builder: (_, _) => ListTile(
-            dense: true,
-            leading: Icon(
-              t.error != null
-                  ? Icons.error_outline
-                  : t.finished
-                  ? Icons.check_circle_outline
-                  : t.upload
-                  ? Icons.upload
-                  : Icons.download,
-              size: 20,
-              color: t.error != null ? cs.error : cs.primary,
-            ),
-            title: Text(t.name, overflow: TextOverflow.ellipsis),
-            subtitle: t.error != null
-                ? Text(
-                    t.error!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: cs.error),
-                  )
-                : t.finished
-                ? Text(l10n.transferComplete)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        [
-                          formatSize(t.done),
-                          if (t.total != null) formatSize(t.total),
-                        ].join(' / '),
-                      ),
-                      LinearProgressIndicator(value: t.progress),
-                    ],
-                  ),
-            trailing: t.finished
-                ? IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    tooltip: l10n.dismiss,
-                    onPressed: () => setState(() => _transfers.remove(t)),
-                  )
-                : null,
-          ),
-        );
-      },
-    );
-  }
+  Widget _transferList() => ListView.builder(
+    primary: false,
+    shrinkWrap: true,
+    itemCount: _transfers.length,
+    itemBuilder: (_, i) {
+      final transfer = _transfers[i];
+      return TransferTile(
+        key: ObjectKey(transfer),
+        transfer: transfer,
+        onDismiss: () => setState(() => _transfers.remove(transfer)),
+      );
+    },
+  );
 }
 
 class _TextEditor extends StatefulWidget {

@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nabby/services/session.dart';
 import 'package:nabby/services/settings.dart';
 import 'package:nabby/services/sftp_files.dart';
+import 'package:nabby/services/sftp_transfer.dart';
 import 'package:nabby/ui/dialogs.dart';
+import 'package:nabby/ui/transfer_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app.dart';
@@ -79,6 +81,47 @@ void main() {
     await tester.pumpAndSettle();
     return session;
   }
+
+  testWidgets('cancelling one transfer leaves the next file running', (
+    tester,
+  ) async {
+    final first = Transfer('build.zip', false, 1024)..update(512);
+    final second = Transfer('other.zip', true, 1024)..update(128);
+    var dismissed = false;
+    await browse(
+      tester,
+      size: const Size(320, 690),
+      transfers: ListView(
+        shrinkWrap: true,
+        children: [
+          TransferTile(transfer: first, onDismiss: () => dismissed = true),
+          TransferTile(transfer: second, onDismiss: () {}),
+        ],
+      ),
+    );
+    expect(find.text('512 B / 1.0 KB'), findsOneWidget);
+    await tester.tap(find.byTooltip('Cancel transfer of build.zip'));
+    await tester.pump();
+    expect(find.text('Cancelling…'), findsOneWidget);
+    expect(first.cancelled, isTrue);
+    expect(() => first.update(555), throwsA(isA<TransferCancelled>()));
+    expect(second.cancelled, isFalse);
+    expect(find.byTooltip('Cancel transfer of other.zip'), findsOneWidget);
+    first.finish();
+    await tester.pumpAndSettle();
+    expect(find.text('Transfer cancelled'), findsOneWidget);
+    await tester.tap(find.byTooltip('Dismiss'));
+    expect(dismissed, isTrue);
+    second.beginFinalizing();
+    second.cancel();
+    await tester.pump();
+    expect(second.cancelled, isFalse);
+    expect(find.text('Finishing…'), findsOneWidget);
+    expect(find.byTooltip('Cancel transfer of other.zip'), findsNothing);
+    second.finish();
+    await tester.pumpAndSettle();
+    expect(find.text('Transfer complete'), findsOneWidget);
+  });
 
   testWidgets('folder search, hidden files, history and direct actions', (
     tester,

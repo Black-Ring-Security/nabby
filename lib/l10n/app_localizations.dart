@@ -893,7 +893,7 @@ abstract class AppLocalizations {
   /// No description provided for @exportBackupHelp.
   ///
   /// In en, this message translates to:
-  /// **'Hosts, known hosts and settings are exported. Saved passwords are never exported.'**
+  /// **'Anyone with this file can read host details, startup commands, fingerprints and settings. Saved login passwords are excluded.'**
   String get exportBackupHelp;
 
   /// No description provided for @includePrivateKeys.
@@ -905,7 +905,7 @@ abstract class AppLocalizations {
   /// No description provided for @includePrivateKeysSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Encrypted with a passphrase you choose'**
+  /// **'Your backup passphrase encrypts only the keys and their saved passphrases.'**
   String get includePrivateKeysSubtitle;
 
   /// No description provided for @backupPassphraseMin.
@@ -2545,6 +2545,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t remember this credential on your device.'**
   String get credentialNotSaved;
+
+  /// No description provided for @publicKeyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Public key'**
+  String get publicKeyLabel;
+
+  /// No description provided for @keyCreationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t generate or save the key. Check your device storage and try again.'**
+  String get keyCreationFailed;
+
+  /// No description provided for @keyActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t complete this key action. Try again.'**
+  String get keyActionFailed;
+
+  /// No description provided for @allowPasteKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste your OpenSSH or PEM private key.'**
+  String get allowPasteKey;
+
+  /// No description provided for @hostSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save this host. Check device storage and try again.'**
+  String get hostSaveFailed;
+
+  /// No description provided for @changeSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another name or clear the filters.'**
+  String get changeSearch;
+
+  /// No description provided for @hostPasswordFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Host saved. The password change couldn’t be saved.'**
+  String get hostPasswordFailed;
+
+  /// No description provided for @hostActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t update this host. Please try again.'**
+  String get hostActionFailed;
+
+  /// No description provided for @hostKeySaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save this fingerprint. Verify it again next time.'**
+  String get hostKeySaveFailed;
+
+  /// No description provided for @backupPassphraseMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Passphrases don’t match.'**
+  String get backupPassphraseMismatch;
+
+  /// No description provided for @backupPassphraseShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at least 8 characters.'**
+  String get backupPassphraseShort;
+
+  /// No description provided for @updateBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'An update check or download is in progress.'**
+  String get updateBusy;
+
+  /// No description provided for @updatesViaPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates are available through Google Play.'**
+  String get updatesViaPlay;
+
+  /// No description provided for @updateCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t check for updates. Try again later.'**
+  String get updateCheckFailed;
+
+  /// No description provided for @updateLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'You have the latest version.'**
+  String get updateLatest;
+
+  /// No description provided for @updateAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get updateAvailable;
+
+  /// No description provided for @updateReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Update ready'**
+  String get updateReady;
+
+  /// No description provided for @updateReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get updateReview;
+
+  /// No description provided for @updateDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get updateDownload;
+
+  /// No description provided for @updateInBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the update in the background? You can keep using Nabby until you choose to restart.'**
+  String get updateInBackground;
+
+  /// No description provided for @updateRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart Nabby to install the update?'**
+  String get updateRestart;
+
+  /// No description provided for @updateRestartWithTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'Restarting closes all tabs and stops file transfers. Save your work before installing the update.'**
+  String get updateRestartWithTabs;
+
+  /// No description provided for @updateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t install the update. Try again from Google Play.'**
+  String get updateFailed;
+
+  /// No description provided for @updateOnPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'An update is available on Google Play.'**
+  String get updateOnPlay;
+
+  /// No description provided for @cancelTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel transfer of {name}'**
+  String cancelTransfer(String name);
+
+  /// No description provided for @cancellingTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelling…'**
+  String get cancellingTransfer;
+
+  /// No description provided for @transferCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer cancelled'**
+  String get transferCancelled;
+
+  /// No description provided for @finishingTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing…'**
+  String get finishingTransfer;
+
+  /// No description provided for @transferSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'{size}/s'**
+  String transferSpeed(String size);
 }
 
 class _AppLocalizationsDelegate

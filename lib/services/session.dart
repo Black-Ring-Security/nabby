@@ -209,11 +209,10 @@ class TerminalSession extends InteractiveTerminalSession {
     if (state != SessionState.connected) return;
     state = SessionState.disconnected;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
-      BackgroundKeepAlive.notify(
-        'Disconnected from ${profile.displayName}',
-        e != null ? _describe(e) : 'The SSH session was closed',
-      );
+    if (settings.backgroundService &&
+        lifecycle != null &&
+        lifecycle != AppLifecycleState.resumed) {
+      BackgroundKeepAlive.notifyDisconnect(profile.displayName, settings.locale);
     }
     _shell = null;
     terminal.write(

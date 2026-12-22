@@ -174,9 +174,9 @@
     "placeholders": { "error": { "type": "String" } }
   },
   "exportBackupTitle": "Export backup",
-  "exportBackupHelp": "Hosts, known hosts and settings are exported. Saved passwords are never exported.",
+  "exportBackupHelp": "Anyone with this file can read host details, startup commands, fingerprints and settings. Saved login passwords are excluded.",
   "includePrivateKeys": "Include private keys",
-  "includePrivateKeysSubtitle": "Encrypted with a passphrase you choose",
+  "includePrivateKeysSubtitle": "Your backup passphrase encrypts only the keys and their saved passphrases.",
   "backupPassphraseMin": "Backup passphrase (min 8 characters)",
   "repeatPassphrase": "Repeat passphrase",
   "passphraseWarning": "Anyone with this passphrase can use your keys. It cannot be recovered.",
@@ -621,5 +621,40 @@
   "readingFile": "Reading file…",
   "importingData": "Saving imported data…",
   "keyProcessing": "Processing key…",
-  "credentialNotSaved": "Couldn’t remember this credential on your device."
+  "credentialNotSaved": "Couldn’t remember this credential on your device.",
+  "publicKeyLabel": "Public key",
+  "keyCreationFailed": "Couldn’t generate or save the key. Check your device storage and try again.",
+  "keyActionFailed": "Couldn’t complete this key action. Try again.",
+  "allowPasteKey": "Paste your OpenSSH or PEM private key.",
+  "hostSaveFailed": "Couldn’t save this host. Check device storage and try again.",
+  "changeSearch": "Try another name or clear the filters.",
+  "hostPasswordFailed": "Host saved. The password change couldn’t be saved.",
+  "hostActionFailed": "Couldn’t update this host. Please try again.",
+  "hostKeySaveFailed": "Couldn’t save this fingerprint. Verify it again next time.",
+  "backupPassphraseMismatch": "Passphrases don’t match.",
+  "backupPassphraseShort": "Use at least 8 characters.",
+  "updateBusy": "An update check or download is in progress.",
+  "updatesViaPlay": "Updates are available through Google Play.",
+  "updateCheckFailed": "Couldn’t check for updates. Try again later.",
+  "updateLatest": "You have the latest version.",
+  "updateAvailable": "Update available",
+  "updateReady": "Update ready",
+  "updateReview": "Review",
+  "updateDownload": "Download",
+  "updateInBackground": "Download the update in the background? You can keep using Nabby until you choose to restart.",
+  "updateRestart": "Restart Nabby to install the update?",
+  "updateRestartWithTabs": "Restarting closes all tabs and stops file transfers. Save your work before installing the update.",
+  "updateFailed": "Couldn’t install the update. Try again from Google Play.",
+  "updateOnPlay": "An update is available on Google Play.",
+  "cancelTransfer": "Cancel transfer of {name}",
+  "@cancelTransfer": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "cancellingTransfer": "Cancelling…",
+  "transferCancelled": "Transfer cancelled",
+  "finishingTransfer": "Finishing…",
+  "transferSpeed": "{size}/s",
+  "@transferSpeed": {
+    "placeholders": { "size": { "type": "String" } }
+  }
 }

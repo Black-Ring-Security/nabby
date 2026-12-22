@@ -1,36 +1,35 @@
-Nabby is a modern SSH and SFTP client for Android, inspired by the Tabby desktop terminal.
+Nabby brings an SSH terminal and an SFTP file manager to Android. Open a shell on a server, check a log, edit a configuration file and return to the same session. Free and open source, with no ads, tracking or Nabby account.
+
+HOSTS AND TABS
+• Search saved hosts or enter user@host:port
+• Organize servers with groups, favorites, recent connections and color tags
+• Resume an open terminal, duplicate a tab or open SFTP alongside it
+• Import Tabby desktop profiles and review changes before restoring a backup
 
 TERMINAL
-• Full xterm-256color terminal with multiple tabs
-• Extra keys bar: ESC, TAB, sticky CTRL/ALT, arrows, HOME/END, PGUP/PGDN, F1–F12
-• Pinch to zoom, copy & paste, multi-line paste protection
-• Startup commands per host
+• Search terminal history and jump between matches
+• Pinch to zoom, select text and review multi-line pastes
+• Use ESC, TAB, sticky CTRL and ALT, arrows, HOME, END and F1–F12
+• Run a local Android shell or install the optional Ubuntu environment
 
-FILES (SFTP)
-• Browse, upload, download and share files
-• Built-in text editor for config files
-• Rename, move, change permissions, create and delete folders
+FILES
+• Search and sort folders, revisit recent paths and show hidden files
+• Upload, download, share and cancel individual transfers
+• Edit text files and keep your draft when a remote change conflicts with it
+• Rename, move, change permissions and manage files and folders
 
-SECURITY
-• Password, private key (Ed25519, RSA, ECDSA) and 2FA / keyboard-interactive login
-• Generate Ed25519 keys on your phone
-• Passwords and keys encrypted with the Android Keystore
-• Host key verification with a clear warning when a server key changes
+SIGN-IN AND PRIVACY
+• Sign in with a password, a private key or keyboard-interactive authentication
+• Generate Ed25519 keys and inspect public key fingerprints
+• Check SSH host keys and see a warning when a trusted fingerprint changes
+• Protect saved secrets with Android Keystore-backed storage
+• Lock the app with device credentials or biometrics
+• Optionally include private keys and their remembered passphrases in an encrypted section of a backup. Host details and settings remain readable.
 
-NETWORKING
-• Jump hosts (ProxyJump)
-• Local, remote and dynamic (SOCKS5) port forwarding
-• Stays connected in the background
+CONNECTIONS AND APPEARANCE
+• Use jump hosts and local, remote or dynamic SOCKS5 forwarding
+• Keep sessions running with a background notification
+• Preview more than 190 terminal color schemes, customize fonts and set a theme per host
+• Choose dark, light or system appearance and use the app in English or Arabic
 
-STYLE
-• 190+ terminal color schemes, per-host themes
-• Dark, light and system app theme with accent colors
-
-ORGANIZE
-• Groups, favorites, recent hosts and color tags
-• Quick connect: type user@host:port
-• Import your hosts from Tabby desktop, backup & restore
-
-Free and open source. No ads, no tracking, no accounts.
-
-Edit BY Black Ring Security
+Developed by Black Ring Security. Inspired by the Tabby desktop terminal.

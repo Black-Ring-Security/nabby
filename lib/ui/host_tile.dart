@@ -66,8 +66,8 @@ class HostTile extends StatelessWidget {
             await store.deleteProfile(profile);
           }
       }
-    } catch (error) {
-      toast(l10n.failedWithError('$error'));
+    } catch (_) {
+      toast(l10n.hostActionFailed);
     }
   }
 

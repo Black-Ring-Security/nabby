@@ -45,9 +45,9 @@ class MainActivity : FlutterFragmentActivity() {
     )
 
     private var channel: MethodChannel? = null
-    private var alertChannelCreated = false
     private var notificationPermissionRequested = false
     private var keepAliveCount = 0
+    private var keepAliveLanguage: String? = null
     private var dartHandlerReady = false
     private var pendingDisconnectAll = false
     private var pendingSave: PendingSave? = null
@@ -74,6 +74,7 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "start" -> {
                         val count = call.argument<Int>("count") ?: 1
+                        keepAliveLanguage = call.argument<String>("language")
                         requestNotificationPermission()
                         if (startKeepAlive(count)) {
                             result.success(null)
@@ -91,9 +92,8 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(null)
                     }
                     "notify" -> {
-                        val title = call.argument<String>("title") ?: "Nabby"
-                        val text = call.argument<String>("text") ?: ""
-                        if (showAlert(title, text)) {
+                        val host = call.argument<String>("host").orEmpty()
+                        if (showDisconnectAlert(host, call.argument<String>("language"))) {
                             result.success(true)
                         } else {
                             result.error(
@@ -176,6 +176,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val intent = Intent(this, SshKeepAliveService::class.java)
             .putExtra(SshKeepAliveService.EXTRA_COUNT, count)
+            .putExtra(SshKeepAliveService.EXTRA_LANGUAGE, keepAliveLanguage)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
@@ -240,23 +241,32 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun showAlert(title: String, text: String): Boolean {
+    private fun showDisconnectAlert(host: String, language: String?): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestNotificationPermission()
             return false
         }
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !nm.areNotificationsEnabled()) {
             return false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !alertChannelCreated) {
+        val localized = notificationContext(language)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                NotificationChannel(ALERT_CHANNEL_ID, "Connection alerts", NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { description = "Tells you when an SSH session drops in the background" }
+                NotificationChannel(ALERT_CHANNEL_ID, localized.getString(R.string.alert_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = localized.getString(R.string.alert_description)
+                }
             )
-            alertChannelCreated = true
+        }
+        // A protected window indicates that app lock is enabled. Keep host
+        // labels out of notification history as well as the lock screen.
+        val isProtected = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        val title = if (isProtected || host.isBlank()) {
+            localized.getString(R.string.session_closed)
+        } else {
+            localized.getString(R.string.disconnected_from, host)
         }
         val open = PendingIntent.getActivity(
             this, 1,
@@ -274,7 +284,8 @@ class MainActivity : FlutterFragmentActivity() {
                 ALERT_NOTIFICATION_ID,
                 builder.setSmallIcon(R.drawable.ic_stat_terminal)
                     .setContentTitle(title)
-                    .setContentText(text)
+                    .setContentText(localized.getString(R.string.open_to_reconnect))
+                    .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()

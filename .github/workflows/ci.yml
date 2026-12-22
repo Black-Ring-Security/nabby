@@ -26,6 +26,24 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+      - name: Exercise SSH and SFTP on loopback
+        run: |
+          if ! command -v sshd >/dev/null || ! command -v ssh-keygen >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y openssh-server openssh-client
+          fi
+          sudo install -d -m 0755 /run/sshd
+          tool/test_ssh.sh
+
+      - name: Check both Play release notes before tagging
+        run: |
+          version_code=$(sed -nE 's/^version:.*\+([0-9]+)$/\1/p' pubspec.yaml)
+          test -n "$version_code"
+          for locale in en-US ar; do
+            file="fastlane/metadata/android/$locale/changelogs/$version_code.txt"
+            test -s "$file" || { echo "::error::Missing release notes in $file"; exit 1; }
+          done
+
       # flutter_pty needs NDK + CMake; preinstall to avoid flaky mid-build SDK downloads.
       - name: Install Android NDK and CMake
         run: |
@@ -51,6 +69,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: nabby-unsigned-test-apk
+          name: nabby-preview-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 7

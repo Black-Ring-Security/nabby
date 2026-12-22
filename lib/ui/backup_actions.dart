@@ -120,7 +120,9 @@ Future<void> exportBackup(BuildContext context) async {
 Future<({bool includeKeys, String? passphrase})?> _askExportOptions(
   BuildContext context,
 ) async {
+  final hasKeys = context.read<Store>().keys.isNotEmpty;
   var include = false;
+  var hidden = true;
   var pass = '';
   var repeat = '';
   return showDialog<({bool includeKeys, String? passphrase})>(
@@ -128,60 +130,81 @@ Future<({bool includeKeys, String? passphrase})?> _askExportOptions(
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setState) {
         final l10n = AppLocalizations.of(ctx);
-        final valid = !include || (pass.length >= 8 && pass == repeat);
+        final tooShort = pass.characters.length < 8;
+        final mismatch = repeat.isNotEmpty && pass != repeat;
+        final valid = !include || (!tooShort && pass == repeat);
         return AlertDialog(
+          scrollable: true,
           title: Text(l10n.exportBackupTitle),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.exportBackupHelp),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.exportBackupHelp),
+              if (hasKeys)
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: include,
-                  onChanged: (v) => setState(() => include = v ?? false),
+                  onChanged: (v) => setState(() {
+                    include = v ?? false;
+                    hidden = true;
+                    if (!include) pass = repeat = '';
+                  }),
                   title: Text(l10n.includePrivateKeys),
                   subtitle: Text(l10n.includePrivateKeysSubtitle),
                 ),
-                if (include) ...[
-                  TextFormField(
-                    initialValue: pass,
-                    textInputAction: TextInputAction.next,
-                    obscureText: true,
-                    enableIMEPersonalizedLearning: false,
-                    textDirection: TextDirection.ltr,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onChanged: (v) => setState(() => pass = v),
-                    decoration: InputDecoration(
-                      labelText: l10n.backupPassphraseMin,
+              if (include) ...[
+                TextFormField(
+                  initialValue: pass,
+                  textInputAction: TextInputAction.next,
+                  obscureText: hidden,
+                  enableIMEPersonalizedLearning: false,
+                  keyboardType: TextInputType.visiblePassword,
+                  textDirection: TextDirection.ltr,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (v) => setState(() => pass = v),
+                  decoration: InputDecoration(
+                    labelText: l10n.backupPassphraseMin,
+                    errorText: tooShort && pass.isNotEmpty
+                        ? l10n.backupPassphraseShort
+                        : null,
+                    errorMaxLines: 2,
+                    suffixIcon: IconButton(
+                      tooltip: hidden ? l10n.showPassword : l10n.hidePassword,
+                      icon: Icon(
+                        hidden ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      onPressed: () => setState(() => hidden = !hidden),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    initialValue: repeat,
-                    obscureText: true,
-                    enableIMEPersonalizedLearning: false,
-                    textDirection: TextDirection.ltr,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onChanged: (v) => setState(() => repeat = v),
-                    decoration: InputDecoration(
-                      labelText: l10n.repeatPassphrase,
-                    ),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  initialValue: repeat,
+                  obscureText: hidden,
+                  enableIMEPersonalizedLearning: false,
+                  keyboardType: TextInputType.visiblePassword,
+                  textDirection: TextDirection.ltr,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (v) => setState(() => repeat = v),
+                  decoration: InputDecoration(
+                    labelText: l10n.repeatPassphrase,
+                    errorText: mismatch ? l10n.backupPassphraseMismatch : null,
+                    errorMaxLines: 2,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    l10n.passphraseWarning,
-                    style: TextStyle(
-                      color: Theme.of(ctx).colorScheme.error,
-                      fontSize: 12,
-                    ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.passphraseWarning,
+                  style: TextStyle(
+                    color: Theme.of(ctx).colorScheme.error,
+                    fontSize: 12,
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
           actions: [
             TextButton(

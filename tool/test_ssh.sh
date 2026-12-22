@@ -4,7 +4,11 @@
 set -euo pipefail
 umask 077
 
-sshd_bin="$(command -v sshd)"
+sshd_bin="$(command -v sshd || true)"
+if [[ ! -x "$sshd_bin" ]] || ! command -v ssh-keygen >/dev/null; then
+  echo "Install OpenSSH server and client tools to run the loopback tests." >&2
+  exit 1
+fi
 work="$(mktemp -d "$HOME/.nabby-test.XXXXXXXX")"
 daemon_pid=""
 cleanup_nabby_test() {
@@ -51,6 +55,7 @@ if [[ ! -s "$work/sshd.pid" ]]; then
 fi
 export NABBY_TEST_DIR="$work"
 export NABBY_TEST_HOSTKEY="ssh-ed25519 $(ssh-keygen -l -f "$work/host.pub" | awk '{print $2}')"
+export NABBY_TEST_FINGERPRINT="$(ssh-keygen -l -E sha256 -f "$work/user_key.pub" | awk '{print $2}')"
 export USER="$(id -un)"
 flutter test --no-pub -j 1 -r expanded test/ssh_integration_test.dart "$@" || {
   cat "$work/sshd.log" >&2

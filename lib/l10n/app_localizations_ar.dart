@@ -491,13 +491,14 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get exportBackupHelp =>
-      'يتم تصدير الخوادم والخوادم المعروفة والإعدادات. لا يتم تصدير كلمات المرور المحفوظة أبداً.';
+      'يمكن لأي شخص لديه الملف قراءة بيانات الخوادم وأوامر بدء التشغيل والبصمات والإعدادات. لا يتضمّن الملف كلمات مرور تسجيل الدخول المحفوظة.';
 
   @override
   String get includePrivateKeys => 'تضمين المفاتيح الخاصة';
 
   @override
-  String get includePrivateKeysSubtitle => 'مشفرة بعبارة مرور تختارها';
+  String get includePrivateKeysSubtitle =>
+      'تشفّر عبارة مرور النسخة الاحتياطية المفاتيح وعبارات مرورها المحفوظة فقط.';
 
   @override
   String get backupPassphraseMin =>
@@ -1480,4 +1481,104 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get credentialNotSaved => 'تعذّر حفظ بيانات الدخول هذه على جهازك.';
+
+  @override
+  String get publicKeyLabel => 'المفتاح العام';
+
+  @override
+  String get keyCreationFailed =>
+      'تعذّر إنشاء المفتاح أو حفظه. تحقق من مساحة التخزين وأعد المحاولة.';
+
+  @override
+  String get keyActionFailed =>
+      'تعذّر إتمام العملية على هذا المفتاح. أعد المحاولة.';
+
+  @override
+  String get allowPasteKey => 'ألصق مفتاحك الخاص بتنسيق OpenSSH أو PEM.';
+
+  @override
+  String get hostSaveFailed =>
+      'تعذّر حفظ هذا المضيف. تحقّق من مساحة التخزين وأعد المحاولة.';
+
+  @override
+  String get changeSearch => 'جرّب اسمًا آخر أو أزل عوامل التصفية.';
+
+  @override
+  String get hostPasswordFailed =>
+      'تم حفظ المضيف، وتعذّر حفظ تغيير كلمة المرور.';
+
+  @override
+  String get hostActionFailed => 'تعذّر تحديث هذا المضيف. أعد المحاولة.';
+
+  @override
+  String get hostKeySaveFailed =>
+      'تعذّر حفظ هذه البصمة. تحقّق منها مرة أخرى في الاتصال المقبل.';
+
+  @override
+  String get backupPassphraseMismatch => 'عبارتا المرور غير متطابقتين.';
+
+  @override
+  String get backupPassphraseShort => 'استخدم 8 أحرف على الأقل.';
+
+  @override
+  String get updateBusy => 'يجري البحث عن تحديث أو تنزيله.';
+
+  @override
+  String get updatesViaPlay => 'تتوفّر التحديثات عبر Google Play.';
+
+  @override
+  String get updateCheckFailed =>
+      'تعذّر البحث عن تحديثات. حاول مرة أخرى لاحقًا.';
+
+  @override
+  String get updateLatest => 'لديك أحدث إصدار.';
+
+  @override
+  String get updateAvailable => 'يتوفّر تحديث';
+
+  @override
+  String get updateReady => 'التحديث جاهز';
+
+  @override
+  String get updateReview => 'مراجعة';
+
+  @override
+  String get updateDownload => 'تنزيل';
+
+  @override
+  String get updateInBackground =>
+      'هل تريد تنزيل التحديث في الخلفية؟ يمكنك متابعة استخدام Nabby حتى تختار إعادة التشغيل.';
+
+  @override
+  String get updateRestart => 'هل تريد إعادة تشغيل Nabby لتثبيت التحديث؟';
+
+  @override
+  String get updateRestartWithTabs =>
+      'ستؤدي إعادة التشغيل إلى إغلاق جميع علامات التبويب وإيقاف نقل الملفات. احفظ عملك قبل تثبيت التحديث.';
+
+  @override
+  String get updateFailed =>
+      'تعذّر تثبيت التحديث. أعد المحاولة من Google Play.';
+
+  @override
+  String get updateOnPlay => 'يتوفّر تحديث على Google Play.';
+
+  @override
+  String cancelTransfer(String name) {
+    return 'إلغاء نقل $name';
+  }
+
+  @override
+  String get cancellingTransfer => 'جارٍ الإلغاء…';
+
+  @override
+  String get transferCancelled => 'أُلغي النقل';
+
+  @override
+  String get finishingTransfer => 'جارٍ الإنهاء…';
+
+  @override
+  String transferSpeed(String size) {
+    return '$size/ث';
+  }
 }

@@ -21,8 +21,8 @@ Future<Store> pumpNabby(
   PackageInfo.setMockInitialValues(
     appName: 'Nabby',
     packageName: 'com.blackringsecurity.nabby',
-    version: '1.1.1',
-    buildNumber: '3',
+    version: '1.1.6',
+    buildNumber: '8',
     buildSignature: '',
   );
   SharedPreferences.setMockInitialValues({});

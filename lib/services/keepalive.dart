@@ -5,11 +5,11 @@ import 'package:flutter/services.dart';
 class BackgroundKeepAlive {
   static const _channel = MethodChannel('nabby/keepalive');
 
-  /// Last requested service state (0 = stopped, otherwise the session count).
-  static int _desired = 0;
+  /// Include the language so changing it also refreshes a live notification.
+  static const _stopped = (count: 0, language: 'system');
+  static ({int count, String language}) _desired = _stopped;
 
-  /// Count the service was last successfully synced to; null = unknown.
-  static int? _applied;
+  static ({int count, String language})? _applied;
 
   /// Only one sync loop runs at a time, so a slow start/stop can never
   /// overtake a newer request.
@@ -23,7 +23,9 @@ class BackgroundKeepAlive {
     // The notification action can arrive before Dart is initialized; consume
     // it now that the handler exists.
     try {
-      final pending = await _channel.invokeMethod<String>('consumePendingAction');
+      final pending = await _channel.invokeMethod<String>(
+        'consumePendingAction',
+      );
       if (pending == 'disconnectAll') onDisconnectAll();
     } catch (_) {}
     // Resync: _applied is unknown, so the loop reconciles with _desired.
@@ -32,8 +34,14 @@ class BackgroundKeepAlive {
 
   /// [connections] is the number of open tabs/connection attempts; 0 stops
   /// the service. Call on every session change, not only when connected.
-  static void update(int connections, {required bool enabled}) {
-    _desired = enabled && connections > 0 ? connections : 0;
+  static void update(
+    int connections, {
+    required bool enabled,
+    String language = 'system',
+  }) {
+    _desired = enabled && connections > 0
+        ? (count: connections, language: language)
+        : _stopped;
     _sync();
   }
 
@@ -49,15 +57,18 @@ class BackgroundKeepAlive {
       while (_applied != _desired) {
         final desired = _desired;
         try {
-          if (desired > 0) {
-            await _channel.invokeMethod('start', {'count': desired});
+          if (desired.count > 0) {
+            await _channel.invokeMethod('start', {
+              'count': desired.count,
+              'language': desired.language,
+            });
             _applied = desired;
           } else {
             // Always send stop when the count reaches 0, even if a previous
             // start failed: the service may still be running from an attempt
             // whose result we never learned.
             await _channel.invokeMethod('stop');
-            _applied = 0;
+            _applied = _stopped;
           }
         } catch (_) {
           // Unknown state: retry on the next update or when the app resumes.
@@ -74,11 +85,11 @@ class BackgroundKeepAlive {
 
   /// Shows an alert notification, e.g. when a session drops while the app is in
   /// the background. Returns false when notifications are not allowed.
-  static Future<bool> notify(String title, String text) async {
+  static Future<bool> notifyDisconnect(String host, String language) async {
     try {
       return await _channel.invokeMethod<bool>('notify', {
-            'title': title,
-            'text': text,
+            'host': host,
+            'language': language,
           }) ??
           false;
     } catch (_) {

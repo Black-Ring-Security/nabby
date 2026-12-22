@@ -28,7 +28,13 @@ Future<void> main() async {
   });
   final prefs = await SharedPreferences.getInstance();
   await ColorSchemes.load();
-  final settings = AppSettings(prefs);
+  final settings = AppSettings(
+    prefs,
+    onSaveError: () {
+      final strings = dialogStrings;
+      if (strings != null) toast(strings.preferencesError);
+    },
+  );
   final store = Store(prefs);
   final sessions = SessionManager(store, settings);
   final appLock = AppLock(prefs);
@@ -38,6 +44,7 @@ Future<void> main() async {
     BackgroundKeepAlive.update(
       sessions.liveCount,
       enabled: settings.backgroundService,
+      language: settings.locale,
     );
   }
 

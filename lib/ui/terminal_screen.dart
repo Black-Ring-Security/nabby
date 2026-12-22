@@ -7,16 +7,16 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
-import '../models/profile.dart';
 import '../services/color_schemes.dart';
 import '../services/session.dart';
 import '../services/settings.dart';
-import '../services/store.dart';
 import '../services/terminal_search.dart';
 import 'dialogs.dart';
 import 'extra_keys.dart';
 import 'linux_env_screen.dart';
-import 'profile_edit_screen.dart' show editForward;
+import 'new_tab_sheet.dart';
+import 'profile_edit_screen.dart'
+    show ProfileEditScreen, SavedHost, editForward;
 import 'session_switcher.dart';
 import 'sftp_screen.dart';
 import 'terminal_find_bar.dart';
@@ -284,80 +284,36 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _newTab() async {
-    final l10n = AppLocalizations.of(context);
-    final store = context.read<Store>();
     final mgr = context.read<SessionManager>();
-    final choice = await showModalBottomSheet<Object>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.65,
-        builder: (ctx, sc) => ListView(
-          controller: sc,
-          children: [
-            ListTile(
-              title: Text(
-                l10n.openNewTab,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.phonelink_setup),
-              title: Text(l10n.localTerminal),
-              subtitle: Text(l10n.androidShellSubtitle),
-              onTap: () => Navigator.pop(ctx, 'local'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.cloud_outlined),
-              title: Text(l10n.linuxEnv),
-              subtitle: Text(l10n.linuxEnvTabSubtitle),
-              onTap: () => Navigator.pop(ctx, 'linux'),
-            ),
-            if (mgr.activeTerminal != null)
-              ListTile(
-                leading: const Icon(Icons.copy_all),
-                title: Text(
-                  l10n.duplicateTabNamed(
-                    mgr.activeTerminal!.profile.displayName,
-                  ),
-                ),
-                onTap: () => Navigator.pop(ctx, mgr.activeTerminal),
-              ),
-            const Divider(),
-            for (final p in store.profiles)
-              ListTile(
-                leading: CircleAvatar(
-                  radius: 6,
-                  backgroundColor: Color(
-                    p.color ?? Theme.of(ctx).colorScheme.primary.toARGB32(),
-                  ),
-                ),
-                title: Text(p.displayName),
-                subtitle: Text(p.address),
-                onTap: () => Navigator.pop(ctx, p),
-              ),
-          ],
-        ),
-      ),
-    );
+    final choice = await chooseNewTab(context);
     if (choice == null || !mounted) return;
-    if (choice == 'local') {
-      mgr.openLocalShell();
-    } else if (choice == 'linux') {
-      await mgr.linuxEnv.refresh();
-      if (!mounted) return;
-      if (mgr.linuxEnv.isReady) {
-        mgr.openLinuxEnv();
-      } else {
-        await Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const LinuxEnvScreen()));
-      }
-    } else if (choice is InteractiveTerminalSession) {
-      mgr.duplicate(choice);
-    } else if (choice is SshProfile) {
-      mgr.open(choice);
+    switch (choice.action) {
+      case TabAction.local:
+        mgr.openLocalShell();
+      case TabAction.linux:
+        await mgr.linuxEnv.refresh();
+        if (!mounted) return;
+        if (mgr.linuxEnv.isReady) {
+          mgr.openLinuxEnv();
+        } else {
+          await Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const LinuxEnvScreen()));
+        }
+      case TabAction.duplicate:
+        final terminal = mgr.activeTerminal;
+        if (terminal != null && !terminal.isLocal) mgr.duplicate(terminal);
+      case TabAction.files:
+        mgr.openSftp(choice.profile!);
+      case TabAction.terminal:
+        mgr.open(choice.profile!);
+      case TabAction.edit:
+        final saved = await Navigator.of(context).push<SavedHost>(
+          MaterialPageRoute(
+            builder: (_) => ProfileEditScreen(initial: choice.profile),
+          ),
+        );
+        if (mounted && saved != null && saved.connect) mgr.open(saved.profile);
     }
   }
 
