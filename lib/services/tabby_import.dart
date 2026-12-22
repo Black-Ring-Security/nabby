@@ -9,9 +9,13 @@ class TabbyImport {
   /// Human-readable notes from the last [parse] call (unresolved jump hosts,
   /// key logins imported as Auto, ...).
   static final List<String> lastWarnings = [];
+  static int unresolvedJumps = 0;
+  static int keyLogins = 0;
 
   static List<SshProfile> parse(String yamlText) {
     lastWarnings.clear();
+    unresolvedJumps = 0;
+    keyLogins = 0;
     final doc = loadYaml(yamlText);
     if (doc is! YamlMap) throw const FormatException('Not a Tabby config file');
     final groupNodes = <String, ({String name, String? parent})>{};
@@ -51,7 +55,6 @@ class TabbyImport {
     final result = <SshProfile>[];
     final tabbyIds = <String, SshProfile>{};
     final jumpRefs = <SshProfile, String>{};
-    var keyLogins = 0;
     for (final item in list) {
       if (item is! YamlMap || item['type'] != 'ssh') continue;
       final o = item['options'];
@@ -106,18 +109,17 @@ class TabbyImport {
       if (o['jumpHost'] != null) jumpRefs[p] = '${o['jumpHost']}';
       result.add(p);
     }
-    var unresolvedJump = 0;
     jumpRefs.forEach((p, ref) {
       final target = tabbyIds[ref];
       if (target != null) {
         p.jumpHostId = target.id;
       } else {
-        unresolvedJump++;
+        unresolvedJumps++;
       }
     });
-    if (unresolvedJump > 0) {
+    if (unresolvedJumps > 0) {
       lastWarnings.add(
-          '$unresolvedJump jump host(s) were not found; those hosts connect directly.');
+          '$unresolvedJumps jump host(s) were not found; those hosts connect directly.');
     }
     if (keyLogins > 0) {
       lastWarnings.add(

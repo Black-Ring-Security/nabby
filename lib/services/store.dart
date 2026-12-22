@@ -247,6 +247,47 @@ class Store extends ChangeNotifier {
     return g;
   }
 
+  /// Persist an approved import as one list. Never move an existing password
+  /// to another endpoint, even if a profile changed after the preview.
+  Future<void> mergeProfiles(List<SshProfile> incoming) => _serialized(() async {
+    final merged = {for (final p in profiles) p.id: p};
+    for (final p in incoming) {
+      final previous = merged[p.id];
+      if (previous != null && !previous.sameEndpoint(p)) {
+        throw StateError('Saved host changed');
+      }
+      merged[p.id] = p;
+    }
+    final value = jsonEncode(merged.values.map((p) => p.toJson()).toList());
+    if (!await _prefs.setString('profiles', value)) {
+      throw StateError('Profile import failed');
+    }
+    profiles
+      ..clear()
+      ..addAll(merged.values);
+    notifyListeners();
+  });
+
+  Future<void> mergeKnownHosts(Map<String, Map<String, String>> incoming,
+      {required bool replace}) => _serialized(() async {
+    final merged = {for (final e in knownHosts.entries) e.key: {...e.value}};
+    for (final host in incoming.entries) {
+      final local = merged[host.key] ??= {};
+      for (final entry in host.value.entries) {
+        if (replace || !local.containsKey(entry.key)) {
+          local[entry.key] = entry.value;
+        }
+      }
+    }
+    if (!await _prefs.setString('knownHosts', jsonEncode(merged))) {
+      throw StateError('Host key import failed');
+    }
+    knownHosts
+      ..clear()
+      ..addAll(merged);
+    notifyListeners();
+  });
+
   Future<void> saveProfile(SshProfile p, {String? password}) {
     return _serialized(() async {
       // Never persist a self-reference or a jump-host cycle. Dangling ids are
@@ -263,6 +304,14 @@ class Store extends ChangeNotifier {
         }
       }
       final i = profiles.indexWhere((e) => e.id == p.id);
+      final moved = i >= 0 && !profiles[i].sameEndpoint(p);
+      if (moved) {
+        // A profile ID survives edits and restores. Its old password and
+        // last folder must never follow it to a different account or server.
+        await _secure.delete(key: 'pw:${p.id}');
+        await _prefs.remove('sftpPath:${p.id}');
+        p.lastUsed = null;
+      }
       if (i >= 0) {
         profiles[i] = p;
       } else {
@@ -273,9 +322,9 @@ class Store extends ChangeNotifier {
       try {
         await _writeProfiles();
         if (password != null) {
-          if (password.isEmpty) {
+          if (password.isEmpty && !moved) {
             await _secure.delete(key: 'pw:${p.id}');
-          } else {
+          } else if (password.isNotEmpty) {
             await _secure.write(key: 'pw:${p.id}', value: password);
           }
         }
@@ -286,8 +335,9 @@ class Store extends ChangeNotifier {
   }
 
   void touchProfile(SshProfile p) {
-    if (!profiles.any((e) => e.id == p.id)) return;
-    p.lastUsed = DateTime.now();
+    final saved = profileById(p.id);
+    if (saved == null || !saved.sameEndpoint(p)) return;
+    saved.lastUsed = DateTime.now();
     unawaited(_serialized(() async {
       await _writeProfiles();
       notifyListeners();
@@ -315,10 +365,17 @@ class Store extends ChangeNotifier {
   Future<String?> passwordFor(String profileId) =>
       _secure.read(key: 'pw:$profileId');
 
-  Future<void> savePassword(String profileId, String password) {
+  // An open tab can outlive edits or deletion of its saved host. Serialize
+  // the check with edits so an old tab cannot read or replace a new secret.
+  Future<String?> connectionPassword(SshProfile p) => _serialized(() async {
+    if (profileById(p.id)?.sameEndpoint(p) != true) return null;
+    return passwordFor(p.id);
+  });
+
+  Future<void> savePassword(SshProfile p, String password) {
     return _serialized(() async {
-      if (!profiles.any((p) => p.id == profileId)) return;
-      await _secure.write(key: 'pw:$profileId', value: password);
+      if (profileById(p.id)?.sameEndpoint(p) != true) return;
+      await _secure.write(key: 'pw:${p.id}', value: password);
     });
   }
 
@@ -362,6 +419,14 @@ class Store extends ChangeNotifier {
 
   Future<String?> keyPassphrase(String keyId) =>
       _secure.read(key: 'kp:$keyId');
+
+  /// Remembering a passphrase must never re-import a removed key or overwrite
+  /// the metadata of a key that was renamed while the dialog was open.
+  Future<void> rememberKeyPassphrase(String id, String pem, String passphrase) =>
+      _serialized(() async {
+        if (keyById(id) == null || await keyPem(id) != pem) return;
+        await _secure.write(key: 'kp:$id', value: passphrase);
+      });
 
   Future<void> deleteKey(StoredKey k) {
     return _serialized(() async {
@@ -408,11 +473,15 @@ class Store extends ChangeNotifier {
   }
 
   /// Last folder visited in SFTP for a host, so reopening picks up where you left.
-  String? sftpPathFor(String profileId) =>
-      _prefs.getString('sftpPath:$profileId');
+  String? sftpPathFor(SshProfile profile) =>
+      profileById(profile.id)?.sameEndpoint(profile) == true
+          ? _prefs.getString('sftpPath:${profile.id}')
+          : null;
 
-  Future<void> rememberSftpPath(String profileId, String path) async {
-    final ok = await _prefs.setString('sftpPath:$profileId', path);
-    if (!ok) debugPrint('Failed to persist SFTP path for $profileId');
-  }
+  Future<void> rememberSftpPath(SshProfile profile, String path) =>
+      _serialized(() async {
+        if (profileById(profile.id)?.sameEndpoint(profile) != true) return;
+        final ok = await _prefs.setString('sftpPath:${profile.id}', path);
+        if (!ok) debugPrint('Failed to persist SFTP path');
+      });
 }

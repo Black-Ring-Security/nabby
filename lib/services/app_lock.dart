@@ -25,20 +25,33 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   bool locked = false;
   bool supported = true;
   bool _authenticating = false;
-  DateTime? _lastAuth;
+  static const _privacy = MethodChannel('nabby/privacy');
+  bool _disposed = false;
+
+  /// Keep sensitive views out of Android's recent-app screenshots, including
+  /// the snapshot the system may take before a pause reaches the Dart UI.
+  Future<void> syncScreenProtection() async {
+    try {
+      await _privacy.invokeMethod<void>('protectScreen', enabled);
+    } on MissingPluginException {
+      // No Android window in headless tests.
+    } on PlatformException {
+      debugPrint('Android could not set window protection');
+    }
+  }
 
   Future<void> refreshSupport() async {
     try {
-      supported = await _auth.isDeviceSupported() &&
-          (await _auth.canCheckBiometrics || await _auth.isDeviceSupported());
+      supported = await _auth.isDeviceSupported();
     } catch (_) {
       supported = false;
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   /// Always shows the system prompt (used to confirm enabling the lock).
   Future<bool> authenticate({String? reason}) async {
+    if (_authenticating || _disposed) return false;
     _authenticating = true;
     try {
       return await _auth.authenticate(
@@ -58,20 +71,27 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> unlock({String? reason}) async {
     if (!locked) return true;
     final ok = await authenticate(reason: reason);
-    if (ok) {
+    if (ok && !_disposed && !_inBackground) {
       locked = false;
-      _lastAuth = DateTime.now();
       notifyListeners();
     }
-    return ok;
+    return !locked;
   }
 
   Future<void> setEnabled(bool value) async {
+    if (!await _prefs.setBool(_key, value)) {
+      throw StateError('App lock preference could not be saved');
+    }
     enabled = value;
-    locked = false;
-    await _prefs.setBool(_key, value);
-    notifyListeners();
+    locked = value && _inBackground;
+    await syncScreenProtection();
+    if (!_disposed) notifyListeners();
   }
+
+  bool get _inBackground => switch (WidgetsBinding.instance.lifecycleState) {
+    AppLifecycleState.hidden || AppLifecycleState.paused => true,
+    _ => false,
+  };
 
   void lockNow() {
     if (!enabled || locked) return;
@@ -83,19 +103,17 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!enabled || _authenticating) return;
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
-      // Ignore the pause caused by the biometric prompt itself.
-      final last = _lastAuth;
-      if (last != null && DateTime.now().difference(last) < const Duration(seconds: 3)) {
-        return;
-      }
+    if (!enabled || locked) return;
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
       lockNow();
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -134,33 +152,53 @@ class _LockGateState extends State<LockGate> {
     final lock = context.watch<AppLock>();
     final locked = lock.enabled && lock.locked;
     final l10n = AppLocalizations.of(context);
-    return Stack(children: [
-      AbsorbPointer(absorbing: locked, child: widget.child),
-      if (locked)
-        Positioned.fill(
-          child: Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: SafeArea(
-              child: Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.lock_outline,
-                      size: 64, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(height: 16),
-                  Text(l10n.lockedTitle,
-                      style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 8),
-                  Text(l10n.lockedSubtitle),
-                  const SizedBox(height: 24),
-                  FilledButton.icon(
-                    onPressed: () => lock.unlock(reason: l10n.confirmItIsYou),
-                    icon: const Icon(Icons.fingerprint),
-                    label: Text(l10n.unlock),
+    return Stack(
+      children: [
+        ExcludeSemantics(
+          excluding: locked,
+          child: ExcludeFocus(
+            excluding: locked,
+            child: AbsorbPointer(absorbing: locked, child: widget.child),
+          ),
+        ),
+        if (locked)
+          Positioned.fill(
+            child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              child: SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.lock_outline,
+                          size: 64,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          l10n.lockedTitle,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(l10n.lockedSubtitle, textAlign: TextAlign.center),
+                        const SizedBox(height: 24),
+                        FilledButton.icon(
+                          onPressed: () =>
+                              lock.unlock(reason: l10n.confirmItIsYou),
+                          icon: const Icon(Icons.fingerprint),
+                          label: Text(l10n.unlock),
+                        ),
+                      ],
+                    ),
                   ),
-                ]),
+                ),
               ),
             ),
           ),
-        ),
-    ]);
+      ],
+    );
   }
 }

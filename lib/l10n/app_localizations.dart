@@ -281,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @appLockSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Require fingerprint, face or device PIN when opening Nabby'**
+  /// **'Unlock with biometrics or your device PIN. Blocks screenshots and hides recent app previews.'**
   String get appLockSubtitle;
 
   /// No description provided for @appLockUnsupported.
@@ -1658,11 +1658,11 @@ abstract class AppLocalizations {
   /// **'Saved to {path}'**
   String savedTo(String path);
 
-  /// No description provided for @largeFileWarning.
+  /// No description provided for @incompleteTransfer.
   ///
   /// In en, this message translates to:
-  /// **'Large file ({size}): loading it into memory to save'**
-  String largeFileWarning(String size);
+  /// **'The transfer stopped before all the data arrived.'**
+  String get incompleteTransfer;
 
   /// No description provided for @savedFile.
   ///
@@ -2035,6 +2035,516 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Confirm it is you'**
   String get confirmItIsYou;
+
+  /// No description provided for @chooseHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a host from the results.'**
+  String get chooseHost;
+
+  /// No description provided for @saveAndConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Save & connect'**
+  String get saveAndConnect;
+
+  /// No description provided for @saveHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Save host'**
+  String get saveHost;
+
+  /// No description provided for @invalidHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a hostname or IP address.'**
+  String get invalidHost;
+
+  /// No description provided for @invalidUsername.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the username.'**
+  String get invalidUsername;
+
+  /// No description provided for @applyAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {address}'**
+  String applyAddress(String address);
+
+  /// No description provided for @passwordWillReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Changing the server or username removes the saved password.'**
+  String get passwordWillReset;
+
+  /// No description provided for @passwordRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'The saved password will be removed when you save.'**
+  String get passwordRemoved;
+
+  /// No description provided for @undo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get undo;
+
+  /// No description provided for @resumeSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume session'**
+  String get resumeSession;
+
+  /// No description provided for @sessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions'**
+  String get sessions;
+
+  /// No description provided for @connected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get connected;
+
+  /// No description provided for @connecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get connecting;
+
+  /// No description provided for @disconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected'**
+  String get disconnected;
+
+  /// No description provided for @connectionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection failed'**
+  String get connectionFailed;
+
+  /// No description provided for @disconnectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect all'**
+  String get disconnectAll;
+
+  /// No description provided for @disconnectAllConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Close every tab, including local shells and file transfers?'**
+  String get disconnectAllConfirm;
+
+  /// No description provided for @newConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Open new terminal'**
+  String get newConnection;
+
+  /// No description provided for @copyAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy address'**
+  String get copyAddress;
+
+  /// No description provided for @hostActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions for {name}'**
+  String hostActions(String name);
+
+  /// No description provided for @recentUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Last used {date}'**
+  String recentUse(String date);
+
+  /// No description provided for @today.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get today;
+
+  /// No description provided for @yesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get yesterday;
+
+  /// No description provided for @onDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On this device'**
+  String get onDevice;
+
+  /// No description provided for @searchHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'Search hosts'**
+  String get searchHosts;
+
+  /// No description provided for @searchFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Search this folder'**
+  String get searchFiles;
+
+  /// No description provided for @noFileMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching files or folders'**
+  String get noFileMatches;
+
+  /// No description provided for @findInTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Find in terminal'**
+  String get findInTerminal;
+
+  /// No description provided for @previousMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous match'**
+  String get previousMatch;
+
+  /// No description provided for @nextMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Next match'**
+  String get nextMatch;
+
+  /// No description provided for @noMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No matches'**
+  String get noMatches;
+
+  /// No description provided for @closeSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Close search'**
+  String get closeSearch;
+
+  /// No description provided for @restart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart'**
+  String get restart;
+
+  /// No description provided for @clipboardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'The clipboard has no text.'**
+  String get clipboardEmpty;
+
+  /// No description provided for @sessionChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The active session changed. Paste again in the intended tab.'**
+  String get sessionChanged;
+
+  /// No description provided for @passwordForHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Password for {address}'**
+  String passwordForHost(String address);
+
+  /// No description provided for @passphraseForKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Passphrase for “{name}”'**
+  String passphraseForKey(String name);
+
+  /// No description provided for @wrongKeyPassphrase.
+  ///
+  /// In en, this message translates to:
+  /// **'Incorrect passphrase. Try again.'**
+  String get wrongKeyPassphrase;
+
+  /// No description provided for @authenticationRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Authentication failed. Try again.'**
+  String get authenticationRetry;
+
+  /// No description provided for @addressSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick connect saves this address to Hosts.'**
+  String get addressSaved;
+
+  /// No description provided for @newSession.
+  ///
+  /// In en, this message translates to:
+  /// **'New session'**
+  String get newSession;
+
+  /// No description provided for @openSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Open session'**
+  String get openSession;
+
+  /// No description provided for @terminalSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Find text'**
+  String get terminalSearchHint;
+
+  /// No description provided for @remoteChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The file changed on the server. Reopen it before saving. Your draft is still here.'**
+  String get remoteChanged;
+
+  /// No description provided for @uploadConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The destination changed. Refresh the folder and try again.'**
+  String get uploadConflict;
+
+  /// No description provided for @cannotReplaceType.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a different filename. This path is a folder or link.'**
+  String get cannotReplaceType;
+
+  /// No description provided for @invalidFilename.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid filename'**
+  String get invalidFilename;
+
+  /// No description provided for @transfers.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfers'**
+  String get transfers;
+
+  /// No description provided for @transferComplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer complete'**
+  String get transferComplete;
+
+  /// No description provided for @transferInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'A transfer is still running. Closing this tab will interrupt it.'**
+  String get transferInProgress;
+
+  /// No description provided for @transferBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'An upload is already running.'**
+  String get transferBusy;
+
+  /// No description provided for @folderActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder options'**
+  String get folderActions;
+
+  /// No description provided for @dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismiss;
+
+  /// No description provided for @fileOpenFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open the selected file.'**
+  String get fileOpenFailed;
+
+  /// No description provided for @copyDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy draft'**
+  String get copyDraft;
+
+  /// No description provided for @draftCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft copied'**
+  String get draftCopied;
+
+  /// No description provided for @unsupportedBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a valid Nabby backup.'**
+  String get unsupportedBackup;
+
+  /// No description provided for @finalizeDownloadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save the download. Check the location and available space.'**
+  String get finalizeDownloadError;
+
+  /// No description provided for @fileSizeLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a file smaller than {count} MB.'**
+  String fileSizeLimit(int count);
+
+  /// No description provided for @newFolderHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder name'**
+  String get newFolderHint;
+
+  /// No description provided for @refresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get refresh;
+
+  /// No description provided for @preferencesError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save this setting. Try again.'**
+  String get preferencesError;
+
+  /// No description provided for @reviewImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Review import'**
+  String get reviewImport;
+
+  /// No description provided for @reviewRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Review backup'**
+  String get reviewRestore;
+
+  /// No description provided for @reviewHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only use files from a source you trust.'**
+  String get reviewHint;
+
+  /// No description provided for @importNewHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'New hosts ({count})'**
+  String importNewHosts(int count);
+
+  /// No description provided for @importUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Update saved hosts ({count})'**
+  String importUpdates(int count);
+
+  /// No description provided for @importKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'New private keys ({count})'**
+  String importKeys(int count);
+
+  /// No description provided for @includeCommands.
+  ///
+  /// In en, this message translates to:
+  /// **'Include startup commands and port forwards ({count})'**
+  String includeCommands(int count);
+
+  /// No description provided for @commandsWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'These run automatically when you connect.'**
+  String get commandsWarning;
+
+  /// No description provided for @importKnown.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust new server fingerprints ({count})'**
+  String importKnown(int count);
+
+  /// No description provided for @replaceKnown.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace changed fingerprints ({count})'**
+  String replaceKnown(int count);
+
+  /// No description provided for @fingerprintWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify these fingerprints with the server owner first.'**
+  String get fingerprintWarning;
+
+  /// No description provided for @importPreferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply the saved settings'**
+  String get importPreferences;
+
+  /// No description provided for @preferencesRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings restored'**
+  String get preferencesRestored;
+
+  /// No description provided for @importedFingerprints.
+  ///
+  /// In en, this message translates to:
+  /// **'Server fingerprints saved ({count})'**
+  String importedFingerprints(int count);
+
+  /// No description provided for @importJumpMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing jump hosts ({count}). These connections will be direct.'**
+  String importJumpMissing(int count);
+
+  /// No description provided for @importUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Can’t read this file. Check the format and try again.'**
+  String get importUnavailable;
+
+  /// No description provided for @importWriteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t finish saving. Check the imported items before retrying.'**
+  String get importWriteFailed;
+
+  /// No description provided for @exportUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t create the backup. Check device storage and access to your keys.'**
+  String get exportUnavailable;
+
+  /// No description provided for @preparingBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing backup…'**
+  String get preparingBackup;
+
+  /// No description provided for @readingFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading file…'**
+  String get readingFile;
+
+  /// No description provided for @importingData.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving imported data…'**
+  String get importingData;
+
+  /// No description provided for @keyProcessing.
+  ///
+  /// In en, this message translates to:
+  /// **'Processing key…'**
+  String get keyProcessing;
+
+  /// No description provided for @credentialNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t remember this credential on your device.'**
+  String get credentialNotSaved;
 }
 
 class _AppLocalizationsDelegate

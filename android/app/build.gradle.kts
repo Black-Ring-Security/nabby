@@ -20,7 +20,7 @@ val releaseBuildRequested =
 // CI builds a release APK for smoke-testing without signing secrets. Set
 // ORG_GRADLE_PROJECT_allowDebugSigning=true there; local/Play builds still fail
 // without a real key so a debug-signed artifact can never be shipped by accident.
-val allowDebugSigning = project.hasProperty("allowDebugSigning")
+val allowDebugSigning = providers.gradleProperty("allowDebugSigning").orNull.toBoolean()
 
 android {
     namespace = "com.blackringsecurity.nabby"

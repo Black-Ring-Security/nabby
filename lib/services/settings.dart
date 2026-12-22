@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm/xterm.dart';
 
 import 'color_schemes.dart';
+import 'sftp_files.dart';
 
 /// Global app settings, mirroring the relevant parts of Tabby's terminal config.
 class AppSettings extends ChangeNotifier {
@@ -35,6 +36,8 @@ class AppSettings extends ChangeNotifier {
   bool warnOnMultilinePaste = true;
   bool backgroundService = true;
   bool confirmClose = true;
+  bool showHiddenFiles = false;
+  FileSort fileSort = FileSort.name;
   int accentColor = 0xFF4E9AF1;
 
   /// 'system' follows the device language; otherwise an ISO language code.
@@ -76,7 +79,9 @@ class AppSettings extends ChangeNotifier {
     themeMode = theme;
     colorScheme = scheme;
     if (size != null) fontSize = size.clamp(6, 32).toDouble();
-    if (font is String && font.isNotEmpty) fontFamily = font;
+    if (font is String && const {'SourceCodePro', 'monospace'}.contains(font)) {
+      fontFamily = font;
+    }
     if (cursorName is String &&
         const {'block', 'underline', 'bar'}.contains(cursorName)) {
       cursor = cursorName;
@@ -89,12 +94,15 @@ class AppSettings extends ChangeNotifier {
         _boolean(j['warnOnMultilinePaste']) ?? warnOnMultilinePaste;
     backgroundService = _boolean(j['backgroundService']) ?? backgroundService;
     confirmClose = _boolean(j['confirmClose']) ?? confirmClose;
+    showHiddenFiles = _boolean(j['showHiddenFiles']) ?? showHiddenFiles;
+    fileSort = FileSort.values.firstWhere((v) => v.name == j['fileSort'],
+        orElse: () => fileSort);
     if (accent != null) {
       final n = accent.round();
       if (n >= 0 && n <= 0xFFFFFFFF) accentColor = n;
     }
     final loc = j['locale'];
-    if (loc is String && loc.isNotEmpty) locale = loc;
+    if (loc is String && const {'system', 'en', 'ar'}.contains(loc)) locale = loc;
   }
 
   Map<String, dynamic> toJson() => {
@@ -110,6 +118,8 @@ class AppSettings extends ChangeNotifier {
         'warnOnMultilinePaste': warnOnMultilinePaste,
         'backgroundService': backgroundService,
         'confirmClose': confirmClose,
+        'showHiddenFiles': showHiddenFiles,
+        'fileSort': fileSort.name,
         'accentColor': accentColor,
         'locale': locale,
       };

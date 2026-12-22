@@ -9,49 +9,15 @@ import 'package:nabby/services/store.dart';
 import 'package:nabby/ui/terminal_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:xterm/xterm.dart';
 
-class FakeTerminalSession extends InteractiveTerminalSession {
-  FakeTerminalSession(super.profile, this._title) {
-    wireTerminal(vibrateOnBell: false);
-  }
-
-  final String _title;
-
-  @override
-  String get title => _title;
-
-  @override
-  final Terminal terminal = Terminal();
-
-  @override
-  late final TerminalController controller = TerminalController();
-
-  @override
-  final List<String> activeForwards = [];
-
-  @override
-  bool get isLocal => true;
-
-  @override
-  Future<void> connect() async {}
-
-  @override
-  Future<void> close() async {}
-}
-
-class FakeTab extends SessionTab {
-  FakeTab(super.profile, this.title);
-
-  @override
-  final String title;
-}
+import 'support/terminal.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('tapping a tab switches the IndexedStack content and back',
-      (tester) async {
+  testWidgets('tapping a tab switches the IndexedStack content and back', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await ColorSchemes.load();

@@ -1,20 +1,14 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
-import '../models/profile.dart';
 import '../services/app_lock.dart';
-import '../services/backup_keys.dart';
 import '../services/color_schemes.dart';
 import '../services/settings.dart';
 import '../services/store.dart';
-import '../services/tabby_import.dart';
 import '../services/updates.dart';
+import 'backup_actions.dart';
 import 'color_choices.dart';
 import 'dialogs.dart';
 import 'linux_env_screen.dart';
@@ -57,331 +51,8 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  static Future<void> importTabby(BuildContext context) async {
-    final l10n = AppLocalizations.of(context);
-    final store = context.read<Store>();
-    try {
-      final f = await FilePicker.pickFile();
-      if (f == null) return;
-      final text = utf8.decode(await f.readAsBytes(), allowMalformed: true);
-      final profiles = TabbyImport.parse(text);
-      if (profiles.isEmpty) {
-        toast(l10n.noSshProfilesFound);
-        return;
-      }
-      var added = 0;
-      for (final p in profiles) {
-        final dup = store.profiles.any(
-          (e) => e.host == p.host && e.port == p.port && e.user == p.user && e.name == p.name,
-        );
-        if (dup) continue;
-        await store.saveProfile(p);
-        added++;
-      }
-      toast(
-        [
-          l10n.importedProfiles(added),
-          l10n.passwordsAndKeysAgain,
-          ...TabbyImport.lastWarnings,
-        ].join(' '),
-      );
-    } catch (e) {
-      toast(l10n.importFailed('$e'));
-    }
-  }
-
-  Future<void> _export(BuildContext context) async {
-    final l10n = AppLocalizations.of(context);
-    final store = context.read<Store>();
-    final settings = context.read<AppSettings>();
-    final options = await _askExportOptions(context);
-    if (options == null) return;
-    final data = <String, dynamic>{
-      'app': 'nabby',
-      'version': 1,
-      'profiles': store.profiles.map((p) => p.toJson()).toList(),
-      // Flat map for older app versions, grouped map for the current model.
-      'knownHosts': {
-        for (final e in store.knownHosts.entries)
-          if (e.value.isNotEmpty) e.key: '${e.value.keys.first} ${e.value.values.first}',
-      },
-      'knownHostsByType': store.knownHosts,
-      'settings': settings.toJson(),
-    };
-    try {
-      if (options.includeKeys) {
-        final keys = <Map<String, dynamic>>[];
-        for (final k in store.keys) {
-          final pem = await store.keyPem(k.id);
-          if (pem == null || pem.isEmpty) continue;
-          keys.add({
-            'meta': k.toJson(),
-            'pem': pem,
-            'passphrase': await store.keyPassphrase(k.id),
-          });
-        }
-        data['keysEncrypted'] =
-            BackupKeys.encrypt({'keys': keys}, options.passphrase!);
-        data['version'] = 2;
-      }
-      final bytes = Uint8List.fromList(
-          utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
-      final uri = await FilePicker.saveFile(
-        fileName: 'nabby-backup.json',
-        bytes: bytes,
-        mimeType: 'application/json',
-      );
-      if (uri != null) {
-        toast(options.includeKeys
-            ? l10n.backupSavedWithKeys(store.keys.length)
-            : l10n.backupSaved);
-      }
-    } catch (e) {
-      toast(l10n.exportFailed('$e'));
-    }
-  }
-
-  Future<({bool includeKeys, String? passphrase})?> _askExportOptions(
-      BuildContext context) async {
-    var include = false;
-    final pass = TextEditingController();
-    final repeat = TextEditingController();
-    final result = await showDialog<({bool includeKeys, String? passphrase})>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) {
-          final l10n = AppLocalizations.of(ctx);
-          final valid = !include ||
-              (pass.text.length >= 8 && pass.text == repeat.text);
-          return AlertDialog(
-            title: Text(l10n.exportBackupTitle),
-            content: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(l10n.exportBackupHelp),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: include,
-                  onChanged: (v) => setState(() => include = v ?? false),
-                  title: Text(l10n.includePrivateKeys),
-                  subtitle: Text(l10n.includePrivateKeysSubtitle),
-                ),
-                if (include) ...[
-                  TextField(
-                    controller: pass,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(labelText: l10n.backupPassphraseMin),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: repeat,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(labelText: l10n.repeatPassphrase),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    l10n.passphraseWarning,
-                    style: const TextStyle(color: Colors.redAccent, fontSize: 12),
-                  ),
-                ],
-              ]),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l10n.cancel)),
-              FilledButton(
-                onPressed: valid
-                    ? () => Navigator.pop(ctx,
-                        (includeKeys: include, passphrase: include ? pass.text : null))
-                    : null,
-                child: Text(l10n.export),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    pass.dispose();
-    repeat.dispose();
-    return result;
-  }
-
-  Future<String?> _askPassphrase(BuildContext context) async {
-    final l10n = AppLocalizations.of(context);
-    final c = TextEditingController();
-    final r = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.backupPassphrase),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(labelText: l10n.passphrase),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l10n.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(l10n.restore)),
-        ],
-      ),
-    );
-    c.dispose();
-    return r;
-  }
-
-  Future<void> _restore(BuildContext context) async {
-    final l10n = AppLocalizations.of(context);
-    final store = context.read<Store>();
-    final settings = context.read<AppSettings>();
-    final f = await FilePicker.pickFile();
-    if (f == null) return;
-    try {
-      final j = jsonDecode(utf8.decode(await f.readAsBytes())) as Map<String, dynamic>;
-      if (j['app'] != 'nabby') throw const FormatException('Not a Nabby backup');
-      final version = j['version'];
-      if (version is int && version > 2) {
-        throw FormatException('Backup version $version is newer than this app supports');
-      }
-
-      // Decrypt the key bundle first (before changing anything) so a wrong
-      // passphrase aborts the restore cleanly.
-      Map<String, dynamic>? keyPayload;
-      final keysBlob = j['keysEncrypted'];
-      if (keysBlob is Map) {
-        if (!context.mounted) return;
-        final passphrase = await _askPassphrase(context);
-        if (passphrase == null) return;
-        try {
-          keyPayload =
-              BackupKeys.decrypt(Map<String, dynamic>.from(keysBlob), passphrase);
-        } catch (_) {
-          toast(l10n.wrongPassphrase);
-          return;
-        }
-      }
-
-      // Parse and validate everything before touching stored data.
-      final incoming = <SshProfile>[];
-      for (final raw in (j['profiles'] as List? ?? [])) {
-        if (raw is! Map) continue;
-        try {
-          incoming.add(SshProfile.fromJson(Map<String, dynamic>.from(raw)));
-        } catch (_) {
-          // Skip malformed entries instead of aborting the whole restore.
-        }
-      }
-      final backupHosts = <String, Map<String, String>>{};
-      void addHost(String host, String type, String fp) {
-        if (fp.isEmpty) return;
-        (backupHosts[host] ??= {})[Store.normalizeHostKeyType(type)] = fp;
-      }
-
-      final typedHosts = j['knownHostsByType'];
-      if (typedHosts is Map) {
-        typedHosts.forEach((k, v) {
-          if (k is! String || v is! Map) return;
-          v.forEach((t, fp) {
-            if (t is String && fp is String) addHost(k, t, fp);
-          });
-        });
-      } else {
-        (j['knownHosts'] as Map?)?.forEach((k, v) {
-          if (k is! String || v is! String) return;
-          final space = v.indexOf(' ');
-          if (space > 0) addHost(k, v.substring(0, space), v.substring(space + 1));
-        });
-      }
-
-      var restoredKeys = 0, skippedKeys = 0;
-      for (final raw in (keyPayload?['keys'] as List? ?? [])) {
-        if (raw is! Map) continue;
-        final meta = raw['meta'];
-        final pem = raw['pem'];
-        if (meta is! Map || pem is! String || pem.isEmpty) continue;
-        final k = StoredKey.fromJson(Map<String, dynamic>.from(meta));
-        if (store.keyById(k.id) != null ||
-            (k.publicKey.isNotEmpty &&
-                store.keys.any((e) => e.publicKey == k.publicKey))) {
-          skippedKeys++;
-          continue;
-        }
-        await store.saveKey(
-          k,
-          pem: pem,
-          passphrase: raw['passphrase'] is String ? raw['passphrase'] as String : null,
-        );
-        restoredKeys++;
-      }
-
-      var added = 0, updated = 0, skipped = 0, keyless = 0;
-      for (final p in incoming) {
-        if (p.keyId != null && store.keyById(p.keyId) == null) {
-          p.keyId = null;
-          keyless++;
-        }
-        final existing = store.profileById(p.id);
-        if (existing != null) {
-          await store.saveProfile(p);
-          updated++;
-          continue;
-        }
-        final sameConnection = store.profiles
-            .where((e) => e.host == p.host && e.port == p.port && e.user == p.user)
-            .firstOrNull;
-        if (sameConnection != null) {
-          skipped++;
-          continue;
-        }
-        await store.saveProfile(p);
-        added++;
-      }
-
-      var replacedHosts = 0;
-      final conflicts = backupHosts.entries.where((e) {
-        final existing = store.knownHosts[e.key];
-        return existing != null && jsonEncode(existing) != jsonEncode(e.value);
-      }).toList();
-      var replaceHosts = false;
-      if (conflicts.isNotEmpty) {
-        replaceHosts = await confirm(l10n.hostKeyConflictsTitle,
-            l10n.hostKeyConflictsMessage(conflicts.length),
-            ok: l10n.replace);
-      }
-      for (final e in backupHosts.entries) {
-        final exists = store.knownHosts.containsKey(e.key);
-        if (exists && !replaceHosts) continue;
-        for (final t in e.value.entries) {
-          await store.setKnownHost(e.key, t.key, t.value);
-        }
-        if (exists) replacedHosts++;
-      }
-
-      final backupSettings = j['settings'];
-      if (backupSettings is Map) {
-        await settings.applyBackup(Map<String, dynamic>.from(backupSettings));
-      }
-
-      final parts = [
-        if (restoredKeys > 0) l10n.keysRestored(restoredKeys),
-        if (skippedKeys > 0) l10n.keysAlreadyPresent(skippedKeys),
-        if (added > 0) l10n.addedCount(added),
-        if (updated > 0) l10n.updatedCount(updated),
-        if (skipped > 0) l10n.skippedDuplicateCount(skipped),
-        if (keyless > 0) l10n.needKeyCount(keyless),
-        if (replacedHosts > 0) l10n.hostKeysReplacedCount(replacedHosts),
-      ];
-      toast(l10n.restoreDone(parts.isEmpty ? l10n.nothingNew : parts.join(', ')));
-    } catch (e) {
-      toast(l10n.restoreFailed('$e'));
-    }
-  }
+  static Future<void> importTabby(BuildContext context) =>
+      importProfiles(context, tabby: true);
 
   @override
   Widget build(BuildContext context) {
@@ -580,11 +251,12 @@ class SettingsScreen extends StatelessWidget {
                   onChanged: !lock.supported
                       ? null
                       : (v) async {
-                          if (v) {
-                            final ok = await lock.authenticate(reason: l10n.confirmItIsYou);
-                            if (ok) await lock.setEnabled(true);
-                          } else {
-                            await lock.setEnabled(false);
+                          final ok = await lock.authenticate(reason: l10n.confirmItIsYou);
+                          if (!ok || !context.mounted) return;
+                          try {
+                            await lock.setEnabled(v);
+                          } catch (_) {
+                            toast(l10n.preferencesError);
                           }
                         },
                 ),
@@ -600,12 +272,12 @@ class SettingsScreen extends StatelessWidget {
                   leading: const Icon(Icons.save_alt),
                   title: Text(l10n.exportBackup),
                   subtitle: Text(l10n.exportBackupSubtitle),
-                  onTap: () => _export(context),
+                  onTap: () => exportBackup(context),
                 ),
                 ListTile(
                   leading: const Icon(Icons.restore),
                   title: Text(l10n.restoreBackup),
-                  onTap: () => _restore(context),
+                  onTap: () => importProfiles(context),
                 ),
               ]),
               _section(context, l10n.about, [

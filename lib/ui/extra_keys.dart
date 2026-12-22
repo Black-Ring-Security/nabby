@@ -14,11 +14,15 @@ class ExtraKeysBar extends StatelessWidget {
     required this.session,
     required this.onPaste,
     this.onSelect,
+    this.onFind,
+    this.compact = false,
   });
 
   final InteractiveTerminalSession session;
   final VoidCallback onPaste;
   final VoidCallback? onSelect;
+  final VoidCallback? onFind;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +63,9 @@ class ExtraKeysBar extends StatelessWidget {
       key('→', repeat: true, onTap: () => k(TerminalKey.arrowRight)),
     ];
     final row2 = [
+      key(l10n.paste, icon: Icons.content_paste_rounded, onTap: onPaste),
+      if (onFind != null)
+        key(l10n.findInTerminal, icon: Icons.search_rounded, onTap: onFind),
       if (onSelect != null)
         key(l10n.selectText, icon: Icons.text_fields, onTap: onSelect),
       key('/', onTap: () => text('/')),
@@ -77,27 +84,37 @@ class ExtraKeysBar extends StatelessWidget {
       key('DEL', onTap: () => k(TerminalKey.delete)),
       for (var i = 1; i <= 12; i++)
         key('F$i', onTap: () => k(TerminalKey.values.byName('f$i'))),
-      key(l10n.paste, icon: Icons.content_paste, onTap: onPaste),
     ];
     return Material(
       color: theme.colorScheme.surface,
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: 40,
-              child: Row(children: [for (final w in row1) Expanded(child: w)]),
-            ),
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [for (final w in row2) SizedBox(width: 52, child: w)],
+        child: Directionality(
+          // The shell's left/right keys must not swap positions in Arabic.
+          textDirection: TextDirection.ltr,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!compact)
+                SizedBox(
+                  height: 44,
+                  child: Row(
+                    children: [for (final w in row1) Expanded(child: w)],
+                  ),
+                ),
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    if (compact)
+                      for (final w in row1) SizedBox(width: 48, child: w),
+                    for (final w in row2) SizedBox(width: 48, child: w),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -171,6 +188,9 @@ class _KeyState extends State<_Key> {
     final fg = widget.active ? cs.onPrimary : cs.onSurface;
     return Semantics(
       button: true,
+      toggled: widget.label == 'CTRL' || widget.label == 'ALT'
+          ? widget.active
+          : null,
       label: widget.label.isEmpty ? null : widget.label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -181,7 +201,7 @@ class _KeyState extends State<_Key> {
           setState(() => _down = false);
         },
         onTap: widget.onTap,
-        onLongPressStart: (_) => _startRepeat(),
+        onLongPressStart: widget.repeat ? (_) => _startRepeat() : null,
         onLongPressCancel: () {
           _stopRepeat();
           setState(() => _down = false);
@@ -203,14 +223,17 @@ class _KeyState extends State<_Key> {
               borderRadius: BorderRadius.circular(6),
             ),
             child: widget.icon != null
-                ? Icon(widget.icon, size: 18, color: fg)
-                : Text(
-                    widget.label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: fg,
-                      fontFamily: 'SourceCodePro',
+                ? Icon(widget.icon, size: 20, color: cs.primary)
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      widget.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: fg,
+                        fontFamily: 'SourceCodePro',
+                      ),
                     ),
                   ),
           ),

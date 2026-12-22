@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:uuid/uuid.dart';
 
 enum AuthType { auto, password, publicKey, keyboardInteractive }
@@ -131,7 +133,13 @@ class SshProfile {
   DateTime? lastUsed;
   List<PortForward> forwards;
 
-  String get displayName => name.isNotEmpty ? name : '$user@$host';
+  String get displayName => name.isNotEmpty ? name : address;
+
+  bool sameEndpoint(SshProfile other) =>
+      host.toLowerCase() == other.host.toLowerCase() &&
+      port == other.port &&
+      user == other.user;
+
   String get address {
     final h = host.contains(':') ? '[$host]' : host;
     return port == 22 ? '$user@$h' : '$user@$h:$port';
@@ -185,22 +193,48 @@ class SshProfile {
         forwards: _readForwards(j['forwards']),
       );
 
-  /// Parses quick-connect strings like `user@host:2222` or `host`.
-  /// Returns null for empty hosts or invalid ports.
+  static final _invalidPart = RegExp(
+    r'[\s\x00-\x1f\x7f\u200B-\u200F\u202A-\u202E\u2066-\u2069/\\?#\[\]]',
+  );
+
+  /// Accept aliases and international hostnames as well as IP literals. Only
+  /// literal IPv6 addresses may contain colons in the Host field.
+  static String? normalizeHost(String input) {
+    var host = input.trim();
+    if (host.startsWith('[') && host.endsWith(']') && host.contains(':')) {
+      host = host.substring(1, host.length - 1);
+    }
+    if (host.isEmpty || host.contains(_invalidPart) || host.contains('@')) {
+      return null;
+    }
+    if (host.contains(':')) {
+      final address = InternetAddress.tryParse(host);
+      return address?.type == InternetAddressType.IPv6 ? host : null;
+    }
+    if (host.startsWith('.') || host.startsWith('-') || host.contains('..')) {
+      return null;
+    }
+    return host;
+  }
+
+  /// Parse an SSH address, never storing URL passwords as profile metadata.
   static SshProfile? parseQuick(String input) {
     var s = input.trim();
-    if (s.isEmpty) return null;
-    // Drop an explicit scheme such as ssh://.
-    s = s.replaceFirst(RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://'), '').trim();
+    if (s.toLowerCase().startsWith('ssh://')) {
+      s = s.substring(6);
+      if (s.endsWith('/')) s = s.substring(0, s.length - 1);
+    }
     if (s.isEmpty) return null;
 
     var user = 'root';
     var rest = s;
     final at = s.lastIndexOf('@');
     if (at >= 0) {
-      user = s.substring(0, at).trim();
-      rest = s.substring(at + 1).trim();
-      if (user.isEmpty) user = 'root';
+      user = s.substring(0, at);
+      rest = s.substring(at + 1);
+      if (user.isEmpty || user.contains(':') || user.contains(_invalidPart)) {
+        return null;
+      }
     }
     if (rest.isEmpty || rest.contains(RegExp(r'\s'))) return null;
 
@@ -209,7 +243,8 @@ class SshProfile {
     if (rest.startsWith('[')) {
       final end = rest.indexOf(']');
       if (end < 0) return null;
-      host = rest.substring(1, end).trim();
+      host = rest.substring(1, end);
+      if (!host.contains(':')) return null;
       final after = rest.substring(end + 1).trim();
       if (after.isNotEmpty) {
         if (!after.startsWith(':')) return null;
@@ -229,8 +264,9 @@ class SshProfile {
         host = rest;
       }
     }
-    if (host.isEmpty || host.contains(RegExp(r'\s'))) return null;
-    return SshProfile(host: host, port: port, user: user);
+    final normalized = normalizeHost(host);
+    if (normalized == null) return null;
+    return SshProfile(host: normalized, port: port, user: user);
   }
 
   static int? _parsePort(String raw) {

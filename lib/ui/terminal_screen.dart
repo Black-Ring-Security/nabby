@@ -12,14 +12,20 @@ import '../services/color_schemes.dart';
 import '../services/session.dart';
 import '../services/settings.dart';
 import '../services/store.dart';
+import '../services/terminal_search.dart';
 import 'dialogs.dart';
 import 'extra_keys.dart';
 import 'linux_env_screen.dart';
 import 'profile_edit_screen.dart' show editForward;
+import 'session_switcher.dart';
 import 'sftp_screen.dart';
+import 'terminal_find_bar.dart';
 
 class TerminalScreen extends StatefulWidget {
-  const TerminalScreen({super.key});
+  const TerminalScreen({super.key, this.visible = true, this.onBack});
+
+  final bool visible;
+  final VoidCallback? onBack;
 
   @override
   State<TerminalScreen> createState() => _TerminalScreenState();
@@ -27,6 +33,9 @@ class TerminalScreen extends StatefulWidget {
 
 class _TerminalScreenState extends State<TerminalScreen> {
   final Map<InteractiveTerminalSession, FocusNode> _focus = {};
+  final Map<InteractiveTerminalSession, ScrollController> _scroll = {};
+  InteractiveTerminalSession? _finding;
+  bool _pasting = false;
   final Set<InteractiveTerminalSession> _selectMode = {};
   final Map<int, Offset> _pointers = {};
   double? _pinchStartDistance;
@@ -39,16 +48,51 @@ class _TerminalScreenState extends State<TerminalScreen> {
   bool _popScheduled = false;
 
   @override
-  void initState() {
-    super.initState();
-    if (context.read<AppSettings>().keepScreenOn) WakelockPlus.enable();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncWakelock();
+  }
+
+  bool _awake = false;
+
+  void _syncWakelock() {
+    final enabled = widget.visible && context.read<AppSettings>().keepScreenOn;
+    if (enabled == _awake) return;
+    _awake = enabled;
+    WakelockPlus.toggle(enable: enabled);
+  }
+
+  @override
+  void didUpdateWidget(TerminalScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncWakelock();
+  }
+
+  void _back() {
+    if (_finding != null) {
+      _stopFinding();
+      return;
+    }
+    final active = context.read<SessionManager>().activeTerminal;
+    if (active != null && _selectMode.contains(active)) {
+      _toggleSelectMode(active, on: false);
+      return;
+    }
+    if (widget.onBack != null) {
+      widget.onBack!();
+    } else {
+      Navigator.maybePop(context);
+    }
   }
 
   @override
   void dispose() {
-    WakelockPlus.disable();
+    if (_awake) WakelockPlus.disable();
     for (final f in _focus.values) {
       f.dispose();
+    }
+    for (final c in _scroll.values) {
+      c.dispose();
     }
     super.dispose();
   }
@@ -78,7 +122,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final previous = _focusedTerminal;
     _focusedTerminal = terminal;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || terminal != _focusedTerminal) return;
       if (previous != null) {
         _focus[previous]?.unfocus();
         if (context.read<SessionManager>().sessions.contains(previous)) {
@@ -89,7 +133,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
         SystemChannels.textInput.invokeMethod('TextInput.hide');
         return;
       }
-      if (_selectMode.contains(terminal) || _pinching) return;
+      if (_selectMode.contains(terminal) ||
+          _finding == terminal ||
+          _pinching ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       _focusFor(terminal).requestFocus();
     });
   }
@@ -108,24 +157,71 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _paste(InteractiveTerminalSession s) async {
+    if (_pasting || !widget.visible || s.state != SessionState.connected) {
+      return;
+    }
+    _pasting = true;
     final l10n = AppLocalizations.of(context);
     final warn = context.read<AppSettings>().warnOnMultilinePaste;
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.isEmpty) return;
-    if (warn && text.contains('\n')) {
-      final lines = text.split('\n').length;
-      if (!await confirm(
-        l10n.pasteMultipleLinesTitle,
-        l10n.pasteMultipleLinesMessage(lines),
-        ok: l10n.paste,
-      )) {
+    final manager = context.read<SessionManager>();
+    bool current() =>
+        mounted &&
+        widget.visible &&
+        manager.active == s &&
+        s.state == SessionState.connected &&
+        _finding == null;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text;
+      if (!current()) return;
+      if (text == null || text.isEmpty) {
+        toast(l10n.clipboardEmpty);
         return;
       }
+      final lines = pastedLineCount(text);
+      if (warn &&
+          lines > 1 &&
+          !await confirm(
+            l10n.pasteMultipleLinesTitle,
+            l10n.pasteMultipleLinesMessage(lines),
+            ok: l10n.paste,
+          )) {
+        return;
+      }
+      if (!current()) {
+        if (mounted) toast(l10n.sessionChanged);
+        return;
+      }
+      s.clearLatches();
+      s.terminal.paste(text);
+    } on PlatformException catch (error) {
+      toast(l10n.failedWithError(error.code));
+    } finally {
+      _pasting = false;
     }
-    // Latched CTRL/ALT must not transform pasted text.
+  }
+
+  ScrollController _scrollFor(InteractiveTerminalSession s) =>
+      _scroll.putIfAbsent(s, () => ScrollController(keepScrollOffset: false));
+
+  void _find(InteractiveTerminalSession s) {
     s.clearLatches();
-    s.terminal.paste(text);
+    s.controller.clearSelection();
+    _focus[s]?.unfocus();
+    setState(() {
+      _selectMode.remove(s);
+      _finding = s;
+    });
+  }
+
+  void _stopFinding() {
+    final session = _finding;
+    setState(() => _finding = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.visible || session == null) return;
+      if (context.read<SessionManager>().active != session) return;
+      _focusFor(session).requestFocus();
+    });
   }
 
   void _copy(InteractiveTerminalSession s) {
@@ -175,22 +271,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _closeTab(SessionTab s) async {
-    final l10n = AppLocalizations.of(context);
     final mgr = context.read<SessionManager>();
-    if (context.read<AppSettings>().confirmClose &&
-        s.state == SessionState.connected) {
-      if (!await confirm(
-        l10n.closeTab,
-        l10n.disconnectFrom(s.profile.displayName),
-        ok: l10n.close,
-      )) {
-        return;
-      }
-    }
+    if (!await canCloseTab(context, s) || !mounted) return;
     if (s is InteractiveTerminalSession) {
       _selectMode.remove(s);
       if (_focusedTerminal == s) _focusedTerminal = null;
       _focus.remove(s)?.dispose();
+      _scroll.remove(s)?.dispose();
     }
     await mgr.closeSession(s);
     // The build method schedules a single guarded pop when no tabs are left.
@@ -231,7 +318,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
               ListTile(
                 leading: const Icon(Icons.copy_all),
                 title: Text(
-                  l10n.duplicateTabNamed(mgr.activeTerminal!.profile.displayName),
+                  l10n.duplicateTabNamed(
+                    mgr.activeTerminal!.profile.displayName,
+                  ),
                 ),
                 onTap: () => Navigator.pop(ctx, mgr.activeTerminal),
               ),
@@ -261,9 +350,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
       if (mgr.linuxEnv.isReady) {
         mgr.openLinuxEnv();
       } else {
-        await Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const LinuxEnvScreen()),
-        );
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const LinuxEnvScreen()));
       }
     } else if (choice is InteractiveTerminalSession) {
       mgr.duplicate(choice);
@@ -326,11 +415,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final active = mgr.active;
     if (active == null) {
       // All tabs were closed (e.g. "Disconnect all" from the notification).
-      _schedulePop();
+      if (widget.onBack == null) _schedulePop();
       return Scaffold(
-        body: Center(
-          child: Text(AppLocalizations.of(context).noOpenSessions),
-        ),
+        body: Center(child: Text(AppLocalizations.of(context).noOpenSessions)),
       );
     }
     final scheme = ColorSchemes.byName(
@@ -340,94 +427,153 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
     final InteractiveTerminalSession? terminal =
         active is InteractiveTerminalSession ? active : null;
-    final showExtraKeys = terminal != null &&
+    if (!widget.visible || _finding != terminal) _finding = null;
+    final finding = _finding;
+    final usableHeight =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom -
+        MediaQuery.paddingOf(context).vertical;
+    final minimal = usableHeight < 160;
+    final compact = usableHeight < 280;
+    final closed =
+        terminal != null &&
+        (terminal.state == SessionState.disconnected ||
+            terminal.state == SessionState.failed);
+    final showExtraKeys =
+        terminal != null &&
+        !closed &&
+        !minimal &&
+        finding == null &&
         settings.showExtraKeys &&
         !_selectMode.contains(terminal);
-    _syncActiveTerminal(terminal);
+    _syncActiveTerminal(widget.visible ? terminal : null);
+    final removed = _focus.keys
+        .where((s) => !mgr.sessions.contains(s))
+        .toList();
+    for (final s in removed) {
+      _selectMode.remove(s);
+      _focus.remove(s)?.dispose();
+      _scroll.remove(s)?.dispose();
+    }
 
-    return Scaffold(
-      backgroundColor: scheme.background,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            _TabStrip(
-              manager: mgr,
-              onClose: _closeTab,
-              onNew: _newTab,
-              menu: terminal != null ? _menu(terminal) : _sftpMenu(active),
-            ),
-            if (active.state == SessionState.connecting)
-              const LinearProgressIndicator(minHeight: 2),
-            Expanded(
-              child: Listener(
-                onPointerDown: _onPointerDown,
-                onPointerMove: _onPointerMove,
-                onPointerUp: _onPointerUp,
-                onPointerCancel: _onPointerUp,
-                child: IndexedStack(
-                  // Index by tab identity, never by a raw counter, so the
-                  // visible child always matches the selected tab.
-                  index: mgr.sessions.indexOf(active),
-                  children: [
-                    for (final t in mgr.sessions)
-                      // Hidden tabs must not keep focus or a text-input client.
-                      ExcludeFocus(
-                        key: ObjectKey(t),
-                        excluding: t != active,
-                        child: t is InteractiveTerminalSession
-                            ? _SessionView(
-                                session: t,
-                                focusNode: _focusFor(t),
-                                theme: ColorSchemes.byName(
-                                  t.profile.colorScheme ??
-                                      settings.colorScheme,
-                                ).toTerminalTheme(),
-                                settings: settings,
-                                isActive: t == active,
-                                selectMode: _selectMode.contains(t),
-                                pinching: _pinching,
-                                fontSize: t == active
-                                    ? (_pinchFont ?? settings.fontSize)
-                                    : settings.fontSize,
-                              )
-                            : t is SftpSession
-                            ? SftpScreen(
-                                profile: t.profile,
-                                embedded: true,
-                                session: t,
-                              )
-                            // Keeps one child per session if a new tab kind is
-                            // ever added, so indices cannot drift.
-                            : const SizedBox.shrink(),
-                      ),
-                  ],
+    return PopScope(
+      canPop:
+          !widget.visible ||
+          (widget.onBack == null &&
+              finding == null &&
+              !_selectMode.contains(terminal)),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || !widget.visible) return;
+        if (active is SftpSession && active.handleBack?.call() == true) return;
+        _back();
+      },
+      child: Scaffold(
+        backgroundColor: scheme.background,
+        body: SafeArea(
+          bottom: !showExtraKeys,
+          child: Column(
+            children: [
+              if (finding == null || !minimal)
+                _TabStrip(
+                  onBack: _back,
+                  manager: mgr,
+                  onClose: _closeTab,
+                  onNew: _newTab,
+                  menu: terminal != null ? _menu(terminal) : _sftpMenu(active),
+                ),
+              if (terminal?.state == SessionState.connecting)
+                const LinearProgressIndicator(minHeight: 2),
+              if (finding != null)
+                TerminalFindBar(
+                  key: ObjectKey(finding),
+                  session: finding,
+                  scroll: _scrollFor(finding),
+                  onClose: _stopFinding,
+                ),
+              Expanded(
+                child: Listener(
+                  onPointerDown: _onPointerDown,
+                  onPointerMove: _onPointerMove,
+                  onPointerUp: _onPointerUp,
+                  onPointerCancel: _onPointerUp,
+                  child: IndexedStack(
+                    // Index by tab identity, never by a raw counter, so the
+                    // visible child always matches the selected tab.
+                    index: mgr.sessions.indexOf(active),
+                    children: [
+                      for (final t in mgr.sessions)
+                        // Hidden tabs must not keep focus or a text-input client.
+                        ExcludeFocus(
+                          key: ObjectKey(t),
+                          excluding: t != active,
+                          child: t is InteractiveTerminalSession
+                              ? _SessionView(
+                                  session: t,
+                                  scroll: _scrollFor(t),
+                                  finding: t == finding,
+                                  onFind: () => _find(t),
+                                  onPaste: () => _paste(t),
+                                  focusNode: _focusFor(t),
+                                  theme: ColorSchemes.byName(
+                                    t.profile.colorScheme ??
+                                        settings.colorScheme,
+                                  ).toTerminalTheme(),
+                                  settings: settings,
+                                  isActive: widget.visible && t == active,
+                                  selectMode: _selectMode.contains(t),
+                                  pinching: _pinching,
+                                  fontSize: t == active
+                                      ? (_pinchFont ?? settings.fontSize)
+                                      : settings.fontSize,
+                                )
+                              : t is SftpSession
+                              ? SftpScreen(
+                                  profile: t.profile,
+                                  embedded: true,
+                                  session: t,
+                                )
+                              // Keeps one child per session if a new tab kind is
+                              // ever added, so indices cannot drift.
+                              : const SizedBox.shrink(),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            if (terminal != null && terminal.activeForwards.isNotEmpty)
-              Container(
-                width: double.infinity,
-                color: theme.background,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                child: Text(
-                  '⇄ ${terminal.activeForwards.join('   ')}',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10, color: theme.brightBlack),
+              if (!compact &&
+                  terminal != null &&
+                  terminal.activeForwards.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  color: theme.background,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    '⇄ ${terminal.activeForwards.join('   ')}',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: theme.brightBlack),
+                  ),
                 ),
-              ),
-            if (terminal != null)
-              _selectionBar(terminal, bottomSafeArea: !showExtraKeys),
-            if (showExtraKeys)
-              ListenableBuilder(
-                listenable: terminal,
-                builder: (_, _) => ExtraKeysBar(
-                  session: terminal,
-                  onPaste: () => _paste(terminal),
-                  onSelect: () => _toggleSelectMode(terminal, on: true),
+              if (closed && finding == null && !minimal)
+                _ReconnectBar(session: terminal),
+              if (terminal != null && finding == null)
+                _selectionBar(terminal, bottomSafeArea: !showExtraKeys),
+              if (showExtraKeys)
+                ListenableBuilder(
+                  key: ObjectKey(terminal),
+                  listenable: terminal,
+                  builder: (_, _) => ExtraKeysBar(
+                    session: terminal,
+                    compact: compact,
+                    onFind: () => _find(terminal),
+                    onPaste: () => _paste(terminal),
+                    onSelect: () => _toggleSelectMode(terminal, on: true),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -501,11 +647,20 @@ class _TerminalScreenState extends State<TerminalScreen> {
     icon: const Icon(Icons.more_vert, size: 20),
     onSelected: (v) {
       if (v == 'close') _closeTab(s);
+      if (v == 'sessions') showSessions(context);
     },
     itemBuilder: (_) => [
       PopupMenuItem(
-          value: 'close',
-          child: _MenuRow(Icons.close, AppLocalizations.of(context).closeTab)),
+        value: 'sessions',
+        child: _MenuRow(
+          Icons.tab_rounded,
+          AppLocalizations.of(context).sessions,
+        ),
+      ),
+      PopupMenuItem(
+        value: 'close',
+        child: _MenuRow(Icons.close, AppLocalizations.of(context).closeTab),
+      ),
     ],
   );
 
@@ -515,7 +670,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
       icon: const Icon(Icons.more_vert, size: 20),
       onSelected: (v) async {
         final settings = context.read<AppSettings>();
+        if (context.read<SessionManager>().active != s) return;
         switch (v) {
+          case 'sessions':
+            showSessions(context);
+          case 'find':
+            if (_finding == null) {
+              _find(s);
+            } else {
+              _stopFinding();
+            }
           case 'sftp':
             context.read<SessionManager>().openSftp(s.profile);
           case 'paste':
@@ -543,7 +707,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
             s.terminal.buffer.setCursor(0, 0);
             s.terminal.textInput('\x0c');
           case 'reconnect':
-            s.connect();
+            if (s.state != SessionState.connected ||
+                !settings.confirmClose ||
+                await confirm(
+                  l10n.reconnect,
+                  l10n.disconnectFrom(s.profile.displayName),
+                  ok: l10n.reconnect,
+                )) {
+              if (mounted && context.read<SessionManager>().active == s) {
+                s.connect();
+              }
+            }
           case 'duplicate':
             context.read<SessionManager>().duplicate(s);
           case 'close':
@@ -551,6 +725,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
         }
       },
       itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'sessions',
+          child: _MenuRow(Icons.tab_rounded, l10n.sessions),
+        ),
+        PopupMenuItem(
+          value: 'find',
+          child: _MenuRow(
+            Icons.search_rounded,
+            _finding == null ? l10n.findInTerminal : l10n.closeSearch,
+          ),
+        ),
         if (s.supportsSftp)
           PopupMenuItem(
             value: 'sftp',
@@ -558,22 +743,27 @@ class _TerminalScreenState extends State<TerminalScreen> {
           ),
         PopupMenuItem(
           value: 'paste',
+          enabled: s.state == SessionState.connected && _finding == null,
           child: _MenuRow(Icons.content_paste, l10n.paste),
         ),
         PopupMenuItem(
           value: 'copy',
+          enabled: s.controller.selection != null,
           child: _MenuRow(Icons.copy, l10n.copySelection),
         ),
         PopupMenuItem(
           value: 'select',
+          enabled: _finding == null,
           child: _MenuRow(Icons.text_fields, l10n.selectText),
         ),
         PopupMenuItem(
           value: 'selectall',
+          enabled: _finding == null,
           child: _MenuRow(Icons.select_all, l10n.selectAll),
         ),
         PopupMenuItem(
           value: 'keyboard',
+          enabled: _finding == null,
           child: _MenuRow(Icons.keyboard, l10n.showKeyboard),
         ),
         PopupMenuItem(
@@ -599,12 +789,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
         PopupMenuItem(
           value: 'reconnect',
+          enabled: s.state != SessionState.connecting,
           child: _MenuRow(Icons.refresh, l10n.reconnect),
         ),
-        PopupMenuItem(
-          value: 'duplicate',
-          child: _MenuRow(Icons.copy_all, l10n.duplicateTab),
-        ),
+        if (!s.isLocal)
+          PopupMenuItem(
+            value: 'duplicate',
+            child: _MenuRow(Icons.copy_all, l10n.duplicateTab),
+          ),
         PopupMenuItem(
           value: 'close',
           child: _MenuRow(Icons.close, l10n.closeTab),
@@ -621,14 +813,64 @@ class _MenuRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-    children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
+    children: [
+      Icon(icon, size: 20),
+      const SizedBox(width: 12),
+      Flexible(child: Text(label)),
+    ],
   );
+}
+
+class _ReconnectBar extends StatelessWidget {
+  const _ReconnectBar({required this.session});
+
+  final InteractiveTerminalSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surface,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 4),
+        child: Row(
+          children: [
+            Icon(
+              Icons.link_off_rounded,
+              size: 20,
+              color: session.state.color(cs),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                session.state.label(l10n),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Flexible(
+              child: TextButton.icon(
+                onPressed: session.connect,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(session.isLocal ? l10n.restart : l10n.reconnect),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _SessionView extends StatelessWidget {
   const _SessionView({
     required this.session,
     required this.focusNode,
+    required this.scroll,
+    required this.finding,
+    required this.onFind,
+    required this.onPaste,
     required this.theme,
     required this.settings,
     required this.isActive,
@@ -639,6 +881,10 @@ class _SessionView extends StatelessWidget {
 
   final InteractiveTerminalSession session;
   final FocusNode focusNode;
+  final ScrollController scroll;
+  final bool finding;
+  final VoidCallback onFind;
+  final VoidCallback onPaste;
   final TerminalTheme theme;
   final AppSettings settings;
   final bool isActive;
@@ -656,10 +902,27 @@ class _SessionView extends StatelessWidget {
       child: TerminalView(
         session.terminal,
         controller: session.controller,
+        scrollController: scroll,
         focusNode: focusNode,
-        autofocus: isActive && !selectMode && !pinching,
+        autofocus: isActive && !selectMode && !pinching && !finding,
+        readOnly: finding,
+        onKeyEvent: (_, event) {
+          if (!HardwareKeyboard.instance.isControlPressed) {
+            return KeyEventResult.ignored;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.keyV) {
+            if (event is KeyDownEvent) onPaste();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.keyF &&
+              HardwareKeyboard.instance.isShiftPressed) {
+            if (event is KeyDownEvent) onFind();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
         theme: theme,
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.fromLTRB(7, 8, 7, 6),
         cursorType: settings.cursorType,
         keyboardType: TextInputType.visiblePassword,
         keyboardAppearance: theme.background.computeLuminance() < 0.4
@@ -670,7 +933,7 @@ class _SessionView extends StatelessWidget {
         // pinch no text-input connection exists, so the soft keyboard stays
         // hidden.
         autoResize: isActive,
-        hardwareKeyboardOnly: selectMode || pinching,
+        hardwareKeyboardOnly: selectMode || pinching || finding,
         textStyle: TerminalStyle(
           fontSize: fontSize,
           fontFamily: settings.fontFamily,
@@ -688,12 +951,14 @@ class _SessionView extends StatelessWidget {
 class _TabStrip extends StatefulWidget {
   const _TabStrip({
     required this.manager,
+    required this.onBack,
     required this.onClose,
     required this.onNew,
     required this.menu,
   });
 
   final SessionManager manager;
+  final VoidCallback onBack;
   final void Function(SessionTab) onClose;
   final VoidCallback onNew;
   final Widget menu;
@@ -752,7 +1017,7 @@ class _TabStripState extends State<_TabStrip> {
             IconButton(
               tooltip: l10n.hosts,
               icon: const Icon(Icons.arrow_back, size: 20),
-              onPressed: () => Navigator.maybePop(context),
+              onPressed: widget.onBack,
             ),
             Expanded(
               child: ReorderableListView.builder(
@@ -766,18 +1031,14 @@ class _TabStripState extends State<_TabStrip> {
                   final s = manager.sessions[i];
                   final selected = i == manager.activeIndex;
                   final tag = Color(s.profile.color ?? cs.primary.toARGB32());
-                  final dot = switch (s.state) {
-                    SessionState.connected => Colors.greenAccent,
-                    SessionState.connecting => Colors.amber,
-                    SessionState.disconnected => Colors.grey,
-                    SessionState.failed => Colors.redAccent,
-                  };
+                  final dot = s.state.color(cs);
                   return ReorderableDelayedDragStartListener(
                     key: ObjectKey(s),
                     index: i,
                     child: Semantics(
                       selected: selected,
                       button: true,
+                      value: s.state.label(l10n),
                       child: GestureDetector(
                         onTap: () => manager.activate(i),
                         child: Container(

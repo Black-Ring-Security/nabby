@@ -21,6 +21,23 @@ abstract class InteractiveTerminalSession extends SessionTab {
 
   Terminal get terminal;
   TerminalController get controller;
+  TerminalHighlight? _findHighlight;
+  BufferRange? get findRange => _findHighlight?.range;
+
+  void highlightFind(BufferRange? range) {
+    final previous = _findHighlight;
+    _findHighlight = null;
+    previous?.p1.dispose();
+    previous?.p2.dispose();
+    previous?.dispose();
+    if (range == null) return;
+    final buffer = terminal.buffer;
+    _findHighlight = controller.highlight(
+      p1: buffer.createAnchorFromOffset(range.begin),
+      p2: buffer.createAnchorFromOffset(range.end),
+      color: const Color(0x99FFB520),
+    );
+  }
 
   String? remoteTitle;
   String? error;
@@ -98,4 +115,13 @@ abstract class InteractiveTerminalSession extends SessionTab {
   Future<void> connect();
   Future<void> close();
   Future<void> addForward(PortForward f) async {}
+
+  @override
+  void dispose() {
+    terminal.onTitleChange = null;
+    terminal.onBell = null;
+    highlightFind(null);
+    controller.dispose();
+    super.dispose();
+  }
 }

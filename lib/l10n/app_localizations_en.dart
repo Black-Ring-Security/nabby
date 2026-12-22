@@ -112,7 +112,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appLockSubtitle =>
-      'Require fingerprint, face or device PIN when opening Nabby';
+      'Unlock with biometrics or your device PIN. Blocks screenshots and hides recent app previews.';
 
   @override
   String get appLockUnsupported =>
@@ -947,9 +947,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String largeFileWarning(String size) {
-    return 'Large file ($size): loading it into memory to save';
-  }
+  String get incompleteTransfer =>
+      'The transfer stopped before all the data arrived.';
 
   @override
   String savedFile(String name) {
@@ -1165,4 +1164,301 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get confirmItIsYou => 'Confirm it is you';
+
+  @override
+  String get chooseHost => 'Choose a host from the results.';
+
+  @override
+  String get saveAndConnect => 'Save & connect';
+
+  @override
+  String get saveHost => 'Save host';
+
+  @override
+  String get invalidHost => 'Enter a hostname or IP address.';
+
+  @override
+  String get invalidUsername => 'Check the username.';
+
+  @override
+  String applyAddress(String address) {
+    return 'Use $address';
+  }
+
+  @override
+  String get passwordWillReset =>
+      'Changing the server or username removes the saved password.';
+
+  @override
+  String get passwordRemoved =>
+      'The saved password will be removed when you save.';
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String get resumeSession => 'Resume session';
+
+  @override
+  String get sessions => 'Sessions';
+
+  @override
+  String get connected => 'Connected';
+
+  @override
+  String get connecting => 'Connecting…';
+
+  @override
+  String get disconnected => 'Disconnected';
+
+  @override
+  String get connectionFailed => 'Connection failed';
+
+  @override
+  String get disconnectAll => 'Disconnect all';
+
+  @override
+  String get disconnectAllConfirm =>
+      'Close every tab, including local shells and file transfers?';
+
+  @override
+  String get newConnection => 'Open new terminal';
+
+  @override
+  String get copyAddress => 'Copy address';
+
+  @override
+  String hostActions(String name) {
+    return 'Actions for $name';
+  }
+
+  @override
+  String recentUse(String date) {
+    return 'Last used $date';
+  }
+
+  @override
+  String get today => 'Today';
+
+  @override
+  String get yesterday => 'Yesterday';
+
+  @override
+  String get onDevice => 'On this device';
+
+  @override
+  String get searchHosts => 'Search hosts';
+
+  @override
+  String get searchFiles => 'Search this folder';
+
+  @override
+  String get noFileMatches => 'No matching files or folders';
+
+  @override
+  String get findInTerminal => 'Find in terminal';
+
+  @override
+  String get previousMatch => 'Previous match';
+
+  @override
+  String get nextMatch => 'Next match';
+
+  @override
+  String get noMatches => 'No matches';
+
+  @override
+  String get closeSearch => 'Close search';
+
+  @override
+  String get restart => 'Restart';
+
+  @override
+  String get clipboardEmpty => 'The clipboard has no text.';
+
+  @override
+  String get sessionChanged =>
+      'The active session changed. Paste again in the intended tab.';
+
+  @override
+  String passwordForHost(String address) {
+    return 'Password for $address';
+  }
+
+  @override
+  String passphraseForKey(String name) {
+    return 'Passphrase for “$name”';
+  }
+
+  @override
+  String get wrongKeyPassphrase => 'Incorrect passphrase. Try again.';
+
+  @override
+  String get authenticationRetry => 'Authentication failed. Try again.';
+
+  @override
+  String get addressSaved => 'Quick connect saves this address to Hosts.';
+
+  @override
+  String get newSession => 'New session';
+
+  @override
+  String get openSession => 'Open session';
+
+  @override
+  String get terminalSearchHint => 'Find text';
+
+  @override
+  String get remoteChanged =>
+      'The file changed on the server. Reopen it before saving. Your draft is still here.';
+
+  @override
+  String get uploadConflict =>
+      'The destination changed. Refresh the folder and try again.';
+
+  @override
+  String get cannotReplaceType =>
+      'Choose a different filename. This path is a folder or link.';
+
+  @override
+  String get invalidFilename => 'Invalid filename';
+
+  @override
+  String get transfers => 'Transfers';
+
+  @override
+  String get transferComplete => 'Transfer complete';
+
+  @override
+  String get transferInProgress =>
+      'A transfer is still running. Closing this tab will interrupt it.';
+
+  @override
+  String get transferBusy => 'An upload is already running.';
+
+  @override
+  String get folderActions => 'Folder options';
+
+  @override
+  String get dismiss => 'Dismiss';
+
+  @override
+  String get fileOpenFailed => 'Couldn’t open the selected file.';
+
+  @override
+  String get copyDraft => 'Copy draft';
+
+  @override
+  String get draftCopied => 'Draft copied';
+
+  @override
+  String get unsupportedBackup => 'Choose a valid Nabby backup.';
+
+  @override
+  String get finalizeDownloadError =>
+      'Couldn’t save the download. Check the location and available space.';
+
+  @override
+  String fileSizeLimit(int count) {
+    return 'Choose a file smaller than $count MB.';
+  }
+
+  @override
+  String get newFolderHint => 'Folder name';
+
+  @override
+  String get refresh => 'Refresh';
+
+  @override
+  String get preferencesError => 'Couldn’t save this setting. Try again.';
+
+  @override
+  String get reviewImport => 'Review import';
+
+  @override
+  String get reviewRestore => 'Review backup';
+
+  @override
+  String get reviewHint => 'Only use files from a source you trust.';
+
+  @override
+  String importNewHosts(int count) {
+    return 'New hosts ($count)';
+  }
+
+  @override
+  String importUpdates(int count) {
+    return 'Update saved hosts ($count)';
+  }
+
+  @override
+  String importKeys(int count) {
+    return 'New private keys ($count)';
+  }
+
+  @override
+  String includeCommands(int count) {
+    return 'Include startup commands and port forwards ($count)';
+  }
+
+  @override
+  String get commandsWarning => 'These run automatically when you connect.';
+
+  @override
+  String importKnown(int count) {
+    return 'Trust new server fingerprints ($count)';
+  }
+
+  @override
+  String replaceKnown(int count) {
+    return 'Replace changed fingerprints ($count)';
+  }
+
+  @override
+  String get fingerprintWarning =>
+      'Verify these fingerprints with the server owner first.';
+
+  @override
+  String get importPreferences => 'Apply the saved settings';
+
+  @override
+  String get preferencesRestored => 'Settings restored';
+
+  @override
+  String importedFingerprints(int count) {
+    return 'Server fingerprints saved ($count)';
+  }
+
+  @override
+  String importJumpMissing(int count) {
+    return 'Missing jump hosts ($count). These connections will be direct.';
+  }
+
+  @override
+  String get importUnavailable =>
+      'Can’t read this file. Check the format and try again.';
+
+  @override
+  String get importWriteFailed =>
+      'Couldn’t finish saving. Check the imported items before retrying.';
+
+  @override
+  String get exportUnavailable =>
+      'Couldn’t create the backup. Check device storage and access to your keys.';
+
+  @override
+  String get preparingBackup => 'Preparing backup…';
+
+  @override
+  String get readingFile => 'Reading file…';
+
+  @override
+  String get importingData => 'Saving imported data…';
+
+  @override
+  String get keyProcessing => 'Processing key…';
+
+  @override
+  String get credentialNotSaved =>
+      'Couldn’t remember this credential on your device.';
 }

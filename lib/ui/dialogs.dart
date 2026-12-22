@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 
@@ -8,10 +10,60 @@ final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 BuildContext? get _ctx => navigatorKey.currentContext;
 
+AppLocalizations? get dialogStrings {
+  final ctx = _ctx;
+  return ctx == null ? null : AppLocalizations.of(ctx);
+}
+
+ButtonStyle _destructiveButton(BuildContext context) {
+  final colors = Theme.of(context).colorScheme;
+  return FilledButton.styleFrom(
+    backgroundColor: colors.error,
+    foregroundColor: colors.onError,
+  );
+}
+
 void toast(String message) {
   messengerKey.currentState
     ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
+    ..showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
+    );
+}
+
+/// Keep the triggering button from being tapped twice during an expensive
+/// file operation. Remove only this route, even if another prompt opened.
+Future<T> withProgress<T>(
+  BuildContext context,
+  String label,
+  Future<T> Function() run,
+) async {
+  final navigator = Navigator.of(context);
+  final dialog = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Row(
+          children: [
+            const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            const SizedBox(width: 18),
+            Expanded(child: Text(label)),
+          ],
+        ),
+      ),
+    ),
+  );
+  unawaited(navigator.push(dialog));
+  try {
+    return await run();
+  } finally {
+    if (navigator.mounted && dialog.isActive) navigator.removeRoute(dialog);
+  }
 }
 
 class PromptResult {
@@ -31,14 +83,15 @@ Future<PromptResult?> promptSecret({
   final ctx = _ctx;
   if (ctx == null) return null;
   final l10n = AppLocalizations.of(ctx);
-  final controller = TextEditingController(text: initial);
+  var value = initial;
   var remember = false;
   var hidden = obscure;
-  final result = await showDialog<PromptResult>(
+  return showDialog<PromptResult>(
     context: ctx,
     barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setState) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -49,8 +102,12 @@ Future<PromptResult?> promptSecret({
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(message),
               ),
-            TextField(
-              controller: controller,
+            TextFormField(
+              initialValue: initial,
+              onChanged: (v) => value = v,
+              textDirection: TextDirection.ltr,
+              enableIMEPersonalizedLearning: false,
+              keyboardType: TextInputType.visiblePassword,
               autofocus: true,
               obscureText: hidden,
               autocorrect: false,
@@ -60,12 +117,15 @@ Future<PromptResult?> promptSecret({
                 suffixIcon: obscure
                     ? IconButton(
                         tooltip: hidden ? l10n.showPassword : l10n.hidePassword,
-                        icon: Icon(hidden ? Icons.visibility : Icons.visibility_off),
+                        icon: Icon(
+                          hidden ? Icons.visibility : Icons.visibility_off,
+                        ),
                         onPressed: () => setState(() => hidden = !hidden),
                       )
                     : null,
               ),
-              onSubmitted: (v) => Navigator.pop(ctx, PromptResult(v, remember)),
+              onFieldSubmitted: (v) =>
+                  Navigator.pop(ctx, PromptResult(v, remember)),
             ),
             if (offerRemember)
               CheckboxListTile(
@@ -78,17 +138,18 @@ Future<PromptResult?> promptSecret({
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l10n.cancel)),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l10n.cancel),
+          ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, PromptResult(controller.text, remember)),
+            onPressed: () => Navigator.pop(ctx, PromptResult(value, remember)),
             child: Text(l10n.ok),
           ),
         ],
       ),
     ),
   );
-  controller.dispose();
-  return result;
 }
 
 enum HostKeyDecision { reject, acceptOnce, acceptAndSave }
@@ -107,9 +168,14 @@ Future<HostKeyDecision> confirmHostKey({
     context: ctx,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
-      icon: Icon(changed ? Icons.gpp_bad : Icons.verified_user,
-          color: changed ? Colors.redAccent : null, size: 36),
-      title: Text(changed ? l10n.hostKeyChangedTitle : l10n.unknownHostKeyTitle),
+      icon: Icon(
+        changed ? Icons.gpp_bad : Icons.verified_user,
+        color: changed ? Theme.of(ctx).colorScheme.error : null,
+        size: 36,
+      ),
+      title: Text(
+        changed ? l10n.hostKeyChangedTitle : l10n.unknownHostKeyTitle,
+      ),
       content: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,7 +186,7 @@ Future<HostKeyDecision> confirmHostKey({
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
                   l10n.hostKeyChangedWarning,
-                  style: const TextStyle(color: Colors.redAccent),
+                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
                 ),
               ),
             Text(l10n.hostLabel(host)),
@@ -128,13 +194,22 @@ Future<HostKeyDecision> confirmHostKey({
             Text(l10n.keyTypeLabel(type)),
             const SizedBox(height: 8),
             Text(l10n.fingerprintLabel),
-            SelectableText(fingerprint,
-                style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 12)),
+            SelectableText(
+              fingerprint,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 12),
+            ),
             if (changed) ...[
               const SizedBox(height: 8),
               Text(l10n.previouslySavedLabel),
-              SelectableText(previous,
-                  style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 12)),
+              SelectableText(
+                previous,
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(
+                  fontFamily: 'SourceCodePro',
+                  fontSize: 12,
+                ),
+              ),
             ],
           ],
         ),
@@ -144,31 +219,34 @@ Future<HostKeyDecision> confirmHostKey({
           // emphasized default and demote the accept actions.
           ? [
               TextButton(
-                  onPressed: () =>
-                      Navigator.pop(ctx, HostKeyDecision.acceptOnce),
-                  child: Text(l10n.acceptOnce)),
+                onPressed: () => Navigator.pop(ctx, HostKeyDecision.acceptOnce),
+                child: Text(l10n.acceptOnce),
+              ),
               TextButton(
-                  onPressed: () =>
-                      Navigator.pop(ctx, HostKeyDecision.acceptAndSave),
-                  child: Text(l10n.acceptAndSave)),
+                onPressed: () =>
+                    Navigator.pop(ctx, HostKeyDecision.acceptAndSave),
+                child: Text(l10n.acceptAndSave),
+              ),
               FilledButton(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: Colors.redAccent),
-                  onPressed: () => Navigator.pop(ctx, HostKeyDecision.reject),
-                  child: Text(l10n.reject)),
+                style: _destructiveButton(ctx),
+                onPressed: () => Navigator.pop(ctx, HostKeyDecision.reject),
+                child: Text(l10n.reject),
+              ),
             ]
           : [
               TextButton(
-                  onPressed: () => Navigator.pop(ctx, HostKeyDecision.reject),
-                  child: Text(l10n.reject)),
+                onPressed: () => Navigator.pop(ctx, HostKeyDecision.reject),
+                child: Text(l10n.reject),
+              ),
               TextButton(
-                  onPressed: () =>
-                      Navigator.pop(ctx, HostKeyDecision.acceptOnce),
-                  child: Text(l10n.acceptOnce)),
+                onPressed: () => Navigator.pop(ctx, HostKeyDecision.acceptOnce),
+                child: Text(l10n.acceptOnce),
+              ),
               FilledButton(
-                  onPressed: () =>
-                      Navigator.pop(ctx, HostKeyDecision.acceptAndSave),
-                  child: Text(l10n.acceptAndSave)),
+                onPressed: () =>
+                    Navigator.pop(ctx, HostKeyDecision.acceptAndSave),
+                child: Text(l10n.acceptAndSave),
+              ),
             ],
     ),
   );
@@ -179,8 +257,9 @@ Future<List<String>?> keyboardInteractive(SSHUserInfoRequest request) async {
   final ctx = _ctx;
   if (ctx == null) return null;
   final l10n = AppLocalizations.of(ctx);
-  final controllers = [for (final _ in request.prompts) TextEditingController()];
-  final result = await showDialog<List<String>>(
+  if (request.prompts.isEmpty) return [];
+  final answers = List.filled(request.prompts.length, '');
+  return showDialog<List<String>>(
     context: ctx,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
@@ -196,30 +275,39 @@ Future<List<String>?> keyboardInteractive(SSHUserInfoRequest request) async {
                 child: Text(request.instruction),
               ),
             for (var i = 0; i < request.prompts.length; i++)
-              TextField(
-                controller: controllers[i],
+              TextFormField(
+                onChanged: (value) => answers[i] = value,
+                textDirection: TextDirection.ltr,
+                enableIMEPersonalizedLearning: false,
+                textInputAction: i + 1 == answers.length
+                    ? TextInputAction.done
+                    : TextInputAction.next,
+                onFieldSubmitted: i + 1 == answers.length
+                    ? (_) => Navigator.pop(ctx, answers)
+                    : null,
                 autofocus: i == 0,
                 obscureText: !request.prompts[i].echo,
                 autocorrect: false,
                 enableSuggestions: false,
-                decoration: InputDecoration(labelText: request.prompts[i].promptText.trim()),
+                decoration: InputDecoration(
+                  labelText: request.prompts[i].promptText.trim(),
+                ),
               ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l10n.cancel)),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: Text(l10n.cancel),
+        ),
         FilledButton(
-          onPressed: () => Navigator.pop(ctx, controllers.map((c) => c.text).toList()),
+          onPressed: () => Navigator.pop(ctx, answers),
           child: Text(l10n.ok),
         ),
       ],
     ),
   );
-  for (final c in controllers) {
-    c.dispose();
-  }
-  return result;
 }
 
 /// Asks for the current and a new password after the server requested a
@@ -228,107 +316,115 @@ Future<SSHChangePasswordResponse?> promptPasswordChange(String prompt) async {
   final ctx = _ctx;
   if (ctx == null) return null;
   final l10n = AppLocalizations.of(ctx);
-  final oldController = TextEditingController();
-  final newController = TextEditingController();
-  final confirmController = TextEditingController();
+  var current = '';
+  var password = '';
+  var confirmation = '';
   String? errorText;
-  try {
-    return await showDialog<SSHChangePasswordResponse>(
-      context: ctx,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) {
-          void submit() {
-            if (newController.text.isEmpty) {
-              setState(() => errorText = l10n.passwordMustNotBeEmpty);
-              return;
-            }
-            if (newController.text != confirmController.text) {
-              setState(() => errorText = l10n.passwordsDoNotMatch);
-              return;
-            }
-            Navigator.pop(
-              ctx,
-              SSHChangePasswordResponse(oldController.text, newController.text),
-            );
+  return showDialog<SSHChangePasswordResponse>(
+    context: ctx,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) {
+        void submit() {
+          if (password.isEmpty) {
+            setState(() => errorText = l10n.passwordMustNotBeEmpty);
+            return;
           }
+          if (password != confirmation) {
+            setState(() => errorText = l10n.passwordsDoNotMatch);
+            return;
+          }
+          Navigator.pop(ctx, SSHChangePasswordResponse(current, password));
+        }
 
-          return AlertDialog(
-            title: Text(l10n.changePasswordTitle),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (prompt.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(prompt),
-                    ),
-                  TextField(
-                    controller: oldController,
-                    autofocus: true,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration:
-                        InputDecoration(labelText: l10n.currentPassword),
+        return AlertDialog(
+          title: Text(l10n.changePasswordTitle),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (prompt.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(prompt),
                   ),
-                  TextField(
-                    controller: newController,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(labelText: l10n.newPassword),
+                TextFormField(
+                  onChanged: (v) => current = v,
+                  textDirection: TextDirection.ltr,
+                  keyboardType: TextInputType.visiblePassword,
+                  enableIMEPersonalizedLearning: false,
+                  textInputAction: TextInputAction.next,
+                  autofocus: true,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(labelText: l10n.currentPassword),
+                ),
+                TextFormField(
+                  onChanged: (v) => password = v,
+                  textDirection: TextDirection.ltr,
+                  keyboardType: TextInputType.visiblePassword,
+                  enableIMEPersonalizedLearning: false,
+                  textInputAction: TextInputAction.next,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(labelText: l10n.newPassword),
+                ),
+                TextFormField(
+                  onChanged: (v) => confirmation = v,
+                  textDirection: TextDirection.ltr,
+                  keyboardType: TextInputType.visiblePassword,
+                  enableIMEPersonalizedLearning: false,
+                  textInputAction: TextInputAction.done,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: l10n.confirmNewPassword,
+                    errorText: errorText,
                   ),
-                  TextField(
-                    controller: confirmController,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      labelText: l10n.confirmNewPassword,
-                      errorText: errorText,
-                    ),
-                    onSubmitted: (_) => submit(),
-                  ),
-                ],
-              ),
+                  onFieldSubmitted: (_) => submit(),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton(onPressed: submit, child: Text(l10n.change)),
-            ],
-          );
-        },
-      ),
-    );
-  } finally {
-    for (final c in [oldController, newController, confirmController]) {
-      c.dispose();
-    }
-  }
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(onPressed: submit, child: Text(l10n.change)),
+          ],
+        );
+      },
+    ),
+  );
 }
 
-Future<bool> confirm(String title, String message,
-    {String? ok, bool destructive = false}) async {
+Future<bool> confirm(
+  String title,
+  String message, {
+  String? ok,
+  bool destructive = false,
+}) async {
   final ctx = _ctx;
   if (ctx == null) return false;
   final l10n = AppLocalizations.of(ctx);
   final r = await showDialog<bool>(
     context: ctx,
     builder: (ctx) => AlertDialog(
+      scrollable: true,
       title: Text(title),
       content: Text(message),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l10n.cancel)),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(l10n.cancel),
+        ),
         FilledButton(
-          style: destructive
-              ? FilledButton.styleFrom(backgroundColor: Colors.redAccent)
-              : null,
+          style: destructive ? _destructiveButton(ctx) : null,
           onPressed: () => Navigator.pop(ctx, true),
           child: Text(ok ?? l10n.ok),
         ),
@@ -338,16 +434,21 @@ Future<bool> confirm(String title, String message,
   return r ?? false;
 }
 
-Future<String?> promptText(String title,
-    {String label = '', String initial = '', String? ok}) async {
+Future<String?> promptText(
+  String title, {
+  String label = '',
+  String initial = '',
+  String? ok,
+}) async {
   final ctx = _ctx;
   if (ctx == null) return null;
   final l10n = AppLocalizations.of(ctx);
   final c = TextEditingController(text: initial);
   c.selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
-  final result = await showDialog<String>(
+  final route = DialogRoute<String>(
     context: ctx,
     builder: (ctx) => AlertDialog(
+      scrollable: true,
       title: Text(title),
       content: TextField(
         controller: c,
@@ -357,11 +458,20 @@ Future<String?> promptText(String title,
         onSubmitted: (v) => Navigator.pop(ctx, v),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l10n.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(ok ?? l10n.ok)),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, c.text),
+          child: Text(ok ?? l10n.ok),
+        ),
       ],
     ),
   );
+  final result = await Navigator.of(ctx).push(route);
+  // The input stays mounted while the dialog is animating out.
+  await route.completed;
   c.dispose();
   return result;
 }

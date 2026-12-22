@@ -1,51 +1,8 @@
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nabby/main.dart';
 import 'package:nabby/models/profile.dart';
-import 'package:nabby/services/app_lock.dart';
-import 'package:nabby/services/session.dart';
-import 'package:nabby/services/settings.dart';
-import 'package:nabby/services/store.dart';
-import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-Future<Store> pumpNabby(
-  WidgetTester tester, {
-  String language = 'en',
-  ThemeMode mode = ThemeMode.dark,
-  Size size = const Size(390, 844),
-}) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = size;
-  addTearDown(tester.view.reset);
-  PackageInfo.setMockInitialValues(
-    appName: 'Nabby',
-    packageName: 'com.blackringsecurity.nabby',
-    version: '1.1.1',
-    buildNumber: '3',
-    buildSignature: '',
-  );
-  SharedPreferences.setMockInitialValues({});
-  final prefs = await SharedPreferences.getInstance();
-  final store = Store(prefs);
-  final settings = AppSettings(prefs)
-    ..locale = language
-    ..themeMode = mode;
-  await tester.pumpWidget(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: settings),
-        ChangeNotifierProvider.value(value: store),
-        ChangeNotifierProvider(create: (_) => SessionManager(store, settings)),
-        ChangeNotifierProvider(create: (_) => AppLock(prefs)),
-      ],
-      child: const NabbyApp(),
-    ),
-  );
-  await tester.pumpAndSettle();
-  return store;
-}
+import 'support/app.dart';
 
 void main() {
   testWidgets('search includes collapsed groups without losing their state', (

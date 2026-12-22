@@ -115,7 +115,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get appLockSubtitle =>
-      'اطلب البصمة أو الوجه أو رمز الجهاز عند فتح Nabby';
+      'افتح التطبيق بالبصمة أو الوجه أو رمز الجهاز. يمنع لقطات الشاشة ويخفي المعاينة في التطبيقات الأخيرة.';
 
   @override
   String get appLockUnsupported =>
@@ -971,9 +971,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String largeFileWarning(String size) {
-    return 'ملف كبير ($size): يُحمَّل في الذاكرة للحفظ';
-  }
+  String get incompleteTransfer => 'توقّف النقل قبل وصول جميع البيانات.';
 
   @override
   String savedFile(String name) {
@@ -1190,4 +1188,296 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get confirmItIsYou => 'أكّد أنك أنت';
+
+  @override
+  String get chooseHost => 'اختر خادمًا من النتائج.';
+
+  @override
+  String get saveAndConnect => 'حفظ واتصال';
+
+  @override
+  String get saveHost => 'حفظ الخادم';
+
+  @override
+  String get invalidHost => 'أدخل اسم الخادم أو عنوان IP.';
+
+  @override
+  String get invalidUsername => 'تحقق من اسم المستخدم.';
+
+  @override
+  String applyAddress(String address) {
+    return 'استخدام ‎$address‎';
+  }
+
+  @override
+  String get passwordWillReset =>
+      'يؤدي تغيير الخادم أو اسم المستخدم إلى حذف كلمة المرور المحفوظة.';
+
+  @override
+  String get passwordRemoved => 'ستُحذف كلمة المرور المخزنة عند الحفظ.';
+
+  @override
+  String get undo => 'تراجع';
+
+  @override
+  String get resumeSession => 'متابعة الجلسة';
+
+  @override
+  String get sessions => 'الجلسات';
+
+  @override
+  String get connected => 'متصل';
+
+  @override
+  String get connecting => 'جارٍ الاتصال…';
+
+  @override
+  String get disconnected => 'غير متصل';
+
+  @override
+  String get connectionFailed => 'تعذّر الاتصال';
+
+  @override
+  String get disconnectAll => 'قطع كل الاتصالات';
+
+  @override
+  String get disconnectAllConfirm =>
+      'هل تريد إغلاق كل التبويبات، بما فيها الطرفيات المحلية وعمليات نقل الملفات؟';
+
+  @override
+  String get newConnection => 'فتح طرفية جديدة';
+
+  @override
+  String get copyAddress => 'نسخ العنوان';
+
+  @override
+  String hostActions(String name) {
+    return 'خيارات $name';
+  }
+
+  @override
+  String recentUse(String date) {
+    return 'آخر استخدام ‏$date';
+  }
+
+  @override
+  String get today => 'اليوم';
+
+  @override
+  String get yesterday => 'أمس';
+
+  @override
+  String get onDevice => 'على هذا الجهاز';
+
+  @override
+  String get searchHosts => 'البحث في الخوادم';
+
+  @override
+  String get searchFiles => 'البحث في هذا المجلد';
+
+  @override
+  String get noFileMatches => 'لا توجد ملفات أو مجلدات مطابقة';
+
+  @override
+  String get findInTerminal => 'بحث في الطرفية';
+
+  @override
+  String get previousMatch => 'النتيجة السابقة';
+
+  @override
+  String get nextMatch => 'النتيجة التالية';
+
+  @override
+  String get noMatches => 'لا نتائج';
+
+  @override
+  String get closeSearch => 'إغلاق البحث';
+
+  @override
+  String get restart => 'إعادة التشغيل';
+
+  @override
+  String get clipboardEmpty => 'لا يوجد نص في الحافظة.';
+
+  @override
+  String get sessionChanged =>
+      'تغيّرت الجلسة النشطة. أعد اللصق في التبويب المطلوب.';
+
+  @override
+  String passwordForHost(String address) {
+    return 'كلمة مرور ‎$address‎';
+  }
+
+  @override
+  String passphraseForKey(String name) {
+    return 'عبارة مرور المفتاح «$name»';
+  }
+
+  @override
+  String get wrongKeyPassphrase => 'عبارة المرور غير صحيحة. حاول مرة أخرى.';
+
+  @override
+  String get authenticationRetry => 'فشلت المصادقة. حاول مرة أخرى.';
+
+  @override
+  String get addressSaved => 'يُحفظ هذا العنوان في الخوادم عند الاتصال السريع.';
+
+  @override
+  String get newSession => 'جلسة جديدة';
+
+  @override
+  String get openSession => 'فتح الجلسة';
+
+  @override
+  String get terminalSearchHint => 'ابحث عن نص';
+
+  @override
+  String get remoteChanged =>
+      'تغيّر الملف على الخادم. أعد فتحه قبل الحفظ. ما زالت مسودتك هنا.';
+
+  @override
+  String get uploadConflict => 'تغيّرت الوجهة. حدّث المجلد وحاول مرة أخرى.';
+
+  @override
+  String get cannotReplaceType => 'اختر اسمًا آخر. هذا المسار مجلد أو رابط.';
+
+  @override
+  String get invalidFilename => 'اسم الملف غير صالح';
+
+  @override
+  String get transfers => 'عمليات النقل';
+
+  @override
+  String get transferComplete => 'اكتمل النقل';
+
+  @override
+  String get transferInProgress =>
+      'لا تزال عملية نقل جارية. إغلاق التبويب سيوقفها.';
+
+  @override
+  String get transferBusy => 'هناك عملية رفع جارية بالفعل.';
+
+  @override
+  String get folderActions => 'خيارات المجلد';
+
+  @override
+  String get dismiss => 'إخفاء';
+
+  @override
+  String get fileOpenFailed => 'تعذّر فتح الملف المحدد.';
+
+  @override
+  String get copyDraft => 'نسخ المسودة';
+
+  @override
+  String get draftCopied => 'نُسخت المسودة';
+
+  @override
+  String get unsupportedBackup => 'اختر نسخة احتياطية صالحة من Nabby.';
+
+  @override
+  String get finalizeDownloadError =>
+      'تعذّر حفظ التنزيل. تحقق من الموقع والمساحة المتاحة.';
+
+  @override
+  String fileSizeLimit(int count) {
+    return 'اختر ملفًا أصغر من $count ميغابايت.';
+  }
+
+  @override
+  String get newFolderHint => 'اسم المجلد';
+
+  @override
+  String get refresh => 'تحديث';
+
+  @override
+  String get preferencesError => 'تعذّر حفظ هذا الإعداد. أعد المحاولة.';
+
+  @override
+  String get reviewImport => 'مراجعة الاستيراد';
+
+  @override
+  String get reviewRestore => 'مراجعة النسخة الاحتياطية';
+
+  @override
+  String get reviewHint => 'استخدم ملفات من مصدر تثق به فقط.';
+
+  @override
+  String importNewHosts(int count) {
+    return 'مضيفون جدد ($count)';
+  }
+
+  @override
+  String importUpdates(int count) {
+    return 'تحديث المضيفين المحفوظين ($count)';
+  }
+
+  @override
+  String importKeys(int count) {
+    return 'مفاتيح خاصة جديدة ($count)';
+  }
+
+  @override
+  String includeCommands(int count) {
+    return 'تضمين أوامر بدء التشغيل وتحويل المنافذ ($count)';
+  }
+
+  @override
+  String get commandsWarning => 'تعمل هذه تلقائيًا عند الاتصال.';
+
+  @override
+  String importKnown(int count) {
+    return 'الوثوق ببصمات الخوادم الجديدة ($count)';
+  }
+
+  @override
+  String replaceKnown(int count) {
+    return 'استبدال البصمات المتغيّرة ($count)';
+  }
+
+  @override
+  String get fingerprintWarning => 'تحقّق من هذه البصمات مع مالك الخادم أولًا.';
+
+  @override
+  String get importPreferences => 'تطبيق الإعدادات المحفوظة';
+
+  @override
+  String get preferencesRestored => 'تمت استعادة الإعدادات';
+
+  @override
+  String importedFingerprints(int count) {
+    return 'بصمات الخوادم المحفوظة ($count)';
+  }
+
+  @override
+  String importJumpMissing(int count) {
+    return 'مضيفو العبور المفقودون ($count). ستكون هذه الاتصالات مباشرة.';
+  }
+
+  @override
+  String get importUnavailable =>
+      'تعذّرت قراءة الملف. تحقّق من الصيغة وأعد المحاولة.';
+
+  @override
+  String get importWriteFailed =>
+      'تعذّر إكمال الحفظ. تحقّق من العناصر المستوردة قبل إعادة المحاولة.';
+
+  @override
+  String get exportUnavailable =>
+      'تعذّر إنشاء النسخة الاحتياطية. تحقّق من مساحة التخزين وإمكانية الوصول إلى مفاتيحك.';
+
+  @override
+  String get preparingBackup => 'جارٍ إعداد النسخة الاحتياطية…';
+
+  @override
+  String get readingFile => 'جارٍ قراءة الملف…';
+
+  @override
+  String get importingData => 'جارٍ حفظ البيانات المستوردة…';
+
+  @override
+  String get keyProcessing => 'جارٍ تجهيز المفتاح…';
+
+  @override
+  String get credentialNotSaved => 'تعذّر حفظ بيانات الدخول هذه على جهازك.';
 }

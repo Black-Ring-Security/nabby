@@ -14,35 +14,14 @@ import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
 import '../services/downloads.dart';
 import '../services/session.dart';
+import '../services/sftp_files.dart';
 import '../services/ssh_connector.dart';
 import '../services/store.dart';
 import 'dialogs.dart';
+import 'sftp_browser.dart';
 
-String formatSize(int? bytes) {
-  if (bytes == null) return '';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var v = bytes.toDouble();
-  var i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return i == 0
-      ? '$bytes B'
-      : '${v.toStringAsFixed(v < 10 ? 1 : 0)} ${units[i]}';
-}
-
-String joinPath(String dir, String name) =>
-    dir.endsWith('/') ? '$dir$name' : '$dir/$name';
-
-String parentPath(String path) {
-  if (path == '/' || path.isEmpty) return '/';
-  final trimmed = path.endsWith('/')
-      ? path.substring(0, path.length - 1)
-      : path;
-  final i = trimmed.lastIndexOf('/');
-  return i <= 0 ? '/' : trimmed.substring(0, i);
-}
+export '../services/sftp_files.dart' show joinPath, parentPath;
+export 'sftp_browser.dart' show formatSize;
 
 class Transfer extends ChangeNotifier {
   Transfer(this.name, this.upload, this.total);
@@ -51,6 +30,7 @@ class Transfer extends ChangeNotifier {
   final int? total;
   int done = 0;
   bool finished = false;
+  bool cancelled = false;
   String? error;
 
   double? get progress {
@@ -93,8 +73,6 @@ class SftpScreen extends StatefulWidget {
   State<SftpScreen> createState() => _SftpScreenState();
 }
 
-enum _Sort { name, size, date }
-
 class _SftpScreenState extends State<SftpScreen> {
   List<SSHClient> _ownClients = [];
   SftpClient? _sftp;
@@ -103,13 +81,11 @@ class _SftpScreenState extends State<SftpScreen> {
   List<SftpName> _items = [];
   bool _loading = true;
   String? _error;
-  bool _showHidden = false;
-  _Sort _sort = _Sort.name;
+  bool _uploading = false;
+  final Set<Timer> _cleanupTimers = {};
   final List<Transfer> _transfers = [];
   int _openGeneration = 0;
   StreamSubscription<void>? _clientDoneSub;
-  int _tempSeq = 0;
-  int _saveSeq = 0;
 
   @override
   void initState() {
@@ -123,6 +99,10 @@ class _SftpScreenState extends State<SftpScreen> {
 
   @override
   void dispose() {
+    for (final timer in _cleanupTimers) {
+      timer.cancel();
+    }
+    _openGeneration++;
     _clientDoneSub?.cancel();
     _clientDoneSub = null;
     _sftp?.close();
@@ -179,7 +159,7 @@ class _SftpScreenState extends State<SftpScreen> {
       store.touchProfile(widget.profile);
 
       final remembered =
-          widget.session?.path ?? store.sftpPathFor(widget.profile.id);
+          widget.session?.path ?? store.sftpPathFor(widget.profile);
       final start = (remembered != null && remembered.startsWith('/'))
           ? remembered
           : _home;
@@ -223,6 +203,7 @@ class _SftpScreenState extends State<SftpScreen> {
     final l10n = AppLocalizations.of(context);
     setState(() {
       _loading = false;
+      _openGeneration++;
       _sftp = null;
       _error = error == null
           ? l10n.connectionLost
@@ -254,7 +235,7 @@ class _SftpScreenState extends State<SftpScreen> {
     setState(() => _loading = true);
     try {
       final items = await sftp.listdir(path);
-      items.removeWhere((e) => e.filename == '.' || e.filename == '..');
+      items.removeWhere((e) => !isChildName(e.filename));
       // A newer directory request won the race: drop this result entirely.
       if (!mounted || generation != _openGeneration) return false;
       setState(() {
@@ -264,7 +245,7 @@ class _SftpScreenState extends State<SftpScreen> {
         _error = null;
       });
       widget.session?.rememberPath(path);
-      context.read<Store>().rememberSftpPath(widget.profile.id, path);
+      context.read<Store>().rememberSftpPath(widget.profile, path);
       return true;
     } catch (e) {
       if (!mounted || generation != _openGeneration) return false;
@@ -279,27 +260,6 @@ class _SftpScreenState extends State<SftpScreen> {
   Future<void> _refresh() async {
     await _open(_path);
   }
-
-  List<SftpName> get _visible {
-    final list = _items
-        .where((e) => _showHidden || !e.filename.startsWith('.'))
-        .toList();
-    int cmp(SftpName a, SftpName b) => switch (_sort) {
-      _Sort.name => a.filename.toLowerCase().compareTo(
-        b.filename.toLowerCase(),
-      ),
-      _Sort.size => (b.attr.size ?? 0).compareTo(a.attr.size ?? 0),
-      _Sort.date => (b.attr.modifyTime ?? 0).compareTo(a.attr.modifyTime ?? 0),
-    };
-    list.sort((a, b) {
-      final ad = _isDir(a), bd = _isDir(b);
-      if (ad != bd) return ad ? -1 : 1;
-      return cmp(a, b);
-    });
-    return list;
-  }
-
-  bool _isDir(SftpName e) => e.attr.isDirectory;
 
   Future<void> _tap(SftpName e) async {
     final sftp = _sftp;
@@ -327,146 +287,83 @@ class _SftpScreenState extends State<SftpScreen> {
   void _trackTransfer(Transfer t) {
     if (!mounted) return;
     setState(() => _transfers.add(t));
+    widget.session?.setTransferring(true);
     void onChange() {
       if (!t.finished) return;
       t.removeListener(onChange);
       if (!mounted) return;
-      setState(() {});
-      Timer(const Duration(seconds: 3), () {
-        if (!mounted) return;
-        setState(() => _transfers.remove(t));
+      setState(() {
+        if (t.cancelled) _transfers.remove(t);
       });
+      widget.session?.setTransferring(_transfers.any((t) => !t.finished));
+      if (t.error != null || t.cancelled) return;
+      late final Timer timer;
+      timer = Timer(const Duration(seconds: 3), () {
+        _cleanupTimers.remove(timer);
+        if (mounted) setState(() => _transfers.remove(t));
+      });
+      _cleanupTimers.add(timer);
     }
 
     t.addListener(onChange);
   }
 
-  /// Turns a remote file name into a safe local basename.
-  String _safeRemoteName(String name) {
-    final base = name.replaceAll('\\', '/').split('/').last;
-    if (base.isEmpty || base == '.' || base == '..') {
-      throw FormatException('Unsafe file name: $name');
-    }
-    return base;
-  }
-
-  /// Deletes the private temp directory of a transfer.
-  Future<void> _cleanupTemp(File f) async {
-    try {
-      await f.parent.delete(recursive: true);
-    } catch (_) {}
-  }
-
-  Future<File> _downloadToTemp(SftpName e, String remotePath) async {
+  Future<void> _download(SftpName e, String dir, {bool share = false}) async {
     final sftp = _sftp;
-    if (sftp == null) throw StateError('Not connected');
-    final name = _safeRemoteName(e.filename);
-    final dir = await getTemporaryDirectory();
-    // Every transfer gets its own directory: two downloads of the same file
-    // name can never share (and corrupt or delete) the same temp file.
-    final target = Directory(
-      '${dir.path}/sftp/${DateTime.now().microsecondsSinceEpoch}-${_tempSeq++}',
-    );
-    await target.create(recursive: true);
-    final file = File('${target.path}/$name');
-    final t = Transfer(e.filename, false, e.attr.size);
-    _trackTransfer(t);
-    IOSink? sink;
-    var ok = false;
-    String? error;
+    if (sftp == null || !isChildName(e.filename)) return;
+    final l10n = AppLocalizations.of(context);
+    final transfer = Transfer(e.filename, false, e.attr.size);
+    _trackTransfer(transfer);
+    Directory? folder;
+    String? failure;
     try {
-      sink = file.openWrite();
-      final remote = await sftp.open(remotePath);
+      // Separate downloads, even in different tabs, never share a temp path.
+      final cache = await getTemporaryDirectory();
+      folder = await cache.createTemp('nabby-sftp-');
+      final name = e.filename.replaceAll('\\', '_');
+      final file = File(joinPath(folder.path, name));
+      final remote = await sftp.open(joinPath(dir, e.filename));
       try {
-        await remote.downloadTo(sink, onProgress: t.update);
+        final size = (await remote.stat()).size;
+        final count = await remote.downloadTo(
+          file.openWrite(),
+          length: size,
+          onProgress: transfer.update,
+          closeDestination: true,
+        );
+        if ((size != null && count != size) || await file.length() != count) {
+          throw SftpError(l10n.incompleteTransfer);
+        }
       } finally {
         await remote.close();
       }
-      await sink.close();
-      sink = null;
-      ok = true;
-      return file;
-    } catch (err) {
-      error = _msg(err);
-      rethrow;
-    } finally {
-      // Never mask the transfer error with a failed close, and drop the
-      // partial file: only this operation owns (and may delete) this path.
-      try {
-        await sink?.close();
-      } catch (_) {}
-      if (!ok) await _cleanupTemp(file);
-      t.finish(error);
-    }
-  }
-
-  Future<void> _download(SftpName e, String dir) async {
-    final l10n = AppLocalizations.of(context);
-    final remotePath = joinPath(dir, e.filename);
-    File? temp;
-    try {
-      temp = await _downloadToTemp(e, remotePath);
-      // Preferred: copy straight into Downloads/Nabby on the Android side.
-      // This streams the file, so big downloads never sit in memory.
-      final saved = await DownloadsSaver.save(temp.path, e.filename);
-      if (saved != null) {
-        toast(l10n.savedTo(saved));
-        return;
-      }
-      // Old Android (or non-Android): ask for a location first. The empty
-      // bytes only open the dialog; the file itself is never loaded here.
-      final uri = await FilePicker.saveFile(
-        fileName: e.filename,
-        bytes: Uint8List(0),
-      );
-      if (uri == null) return;
-      String? savedTo;
-      try {
-        savedTo = await DownloadsSaver.saveToUri(
-          temp.path,
-          uri.toString(),
-          e.filename,
+      if (!mounted) return;
+      if (share) {
+        final result = await SharePlus.instance.share(
+          ShareParams(files: [XFile(file.path)]),
         );
-      } catch (_) {
-        savedTo = null;
-      }
-      if (savedTo != null) {
-        toast(l10n.savedTo(savedTo));
-        return;
-      }
-      final size = await temp.length();
-      if (size > 50 * 1024 * 1024) {
-        toast(l10n.largeFileWarning(formatSize(size)));
-      }
-      final bytes = await temp.readAsBytes();
-      if (uri.scheme == 'file') {
-        await File(uri.toFilePath()).writeAsBytes(bytes, flush: true);
-        toast(l10n.savedFile(e.filename));
+        transfer.cancelled = result.status == ShareResultStatus.dismissed;
       } else {
-        final fallback = await FilePicker.saveFile(
-          fileName: e.filename,
-          bytes: bytes,
-        );
-        if (fallback != null) toast(l10n.savedFile(e.filename));
+        final saved = await DownloadsSaver.save(file.path, name);
+        if (saved == null) {
+          transfer.cancelled = true;
+        } else {
+          toast(l10n.savedTo(saved));
+        }
       }
     } catch (err) {
-      toast(l10n.downloadFailed(_msg(err)));
+      failure = _msg(err);
+      if (mounted) {
+        toast(
+          share ? l10n.failedWithError(failure) : l10n.downloadFailed(failure),
+        );
+      }
     } finally {
-      if (temp != null) await _cleanupTemp(temp);
-    }
-  }
-
-  Future<void> _share(SftpName e, String dir) async {
-    final l10n = AppLocalizations.of(context);
-    File? f;
-    try {
-      f = await _downloadToTemp(e, joinPath(dir, e.filename));
-      await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
-    } catch (err) {
-      toast(l10n.failedWithError(_msg(err)));
-    } finally {
-      // share_plus already copied the file to its own cache.
-      if (f != null) await _cleanupTemp(f);
+      // Keep the transfer visible until Android has finished with the file.
+      transfer.finish(failure);
+      try {
+        await folder?.delete(recursive: true);
+      } catch (_) {}
     }
   }
 
@@ -474,32 +371,38 @@ class _SftpScreenState extends State<SftpScreen> {
     final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
     if (sftp == null) return;
-    final path = joinPath(dir, e.filename);
-    Uint8List? bytes;
-    SftpFile? f;
+    final originalPath = joinPath(dir, e.filename);
+    late final String path;
+    late SftpFileAttrs original;
+    late Uint8List bytes;
+    SftpFile? file;
+    const limit = 2 * 1024 * 1024;
     try {
-      f = await sftp.open(path);
-      int? size;
-      try {
-        size = (await f.stat()).size;
-      } catch (_) {
-        size = e.attr.size;
-      }
-      if (size == null) {
+      // Resolve links so replacing a file never silently replaces a symlink.
+      path = e.attr.isSymbolicLink
+          ? await sftp.absolute(originalPath)
+          : originalPath;
+      file = await sftp.open(path);
+      original = await file.stat();
+      if (original.size == null) {
         toast(l10n.cannotEditUnknownSize);
         return;
       }
-      if (size > 2 * 1024 * 1024) {
+      if (original.size! > limit) {
         toast(l10n.fileTooLargeToEdit);
         return;
       }
-      bytes = await f.readBytes();
+      bytes = await file.readBytes(length: limit + 1);
+      if (bytes.length > limit) {
+        toast(l10n.fileTooLargeToEdit);
+        return;
+      }
     } catch (err) {
       toast(l10n.cannotOpenFile(_msg(err)));
       return;
     } finally {
       try {
-        await f?.close();
+        await file?.close();
       } catch (_) {}
     }
     if (bytes.contains(0)) {
@@ -508,137 +411,104 @@ class _SftpScreenState extends State<SftpScreen> {
     }
     final String text;
     try {
-      // Strict: a lossy decode would corrupt the file on the next save.
       text = utf8.decode(bytes);
     } on FormatException {
       toast(l10n.notTextFileUtf8);
       return;
     }
     if (!mounted) return;
+    final bom =
+        bytes.length >= 3 &&
+        bytes[0] == 0xef &&
+        bytes[1] == 0xbb &&
+        bytes[2] == 0xbf;
     await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => _TextEditor(
           title: e.filename,
           initial: text,
-          onSave: (text) => _writeRemoteFile(sftp, path, text),
+          onSave: (text) async {
+            final next = utf8.encode(bom ? '\ufeff$text' : text);
+            if (next.length > limit) {
+              throw FormatException(l10n.fileTooLargeToEdit);
+            }
+            await writeRemoteFile(
+              sftp,
+              path,
+              Stream.value(next),
+              length: next.length,
+              original: original,
+              originalBytes: bytes,
+            );
+            bytes = next;
+            original = await sftp.stat(path);
+          },
         ),
       ),
     );
-    if (!mounted) return;
-    // Refresh after the editor closes, including via the system back button.
-    await _open(dir);
-  }
-
-  /// Saves [text] to [path] atomically: write a sibling temp file, close it,
-  /// then rename it over the original. The original stays intact on failure.
-  Future<void> _writeRemoteFile(
-    SftpClient sftp,
-    String path,
-    String text,
-  ) async {
-    // Same directory (so the rename is atomic), short name (so it cannot
-    // overflow the server's file name limit for a long original name).
-    final tmp = joinPath(
-      parentPath(path),
-      '.nabby-save-${DateTime.now().microsecondsSinceEpoch}-${_saveSeq++}',
-    );
-    SftpFile? w;
-    var ok = false;
-    try {
-      w = await sftp.open(
-        tmp,
-        mode:
-            SftpFileOpenMode.write |
-            SftpFileOpenMode.truncate |
-            SftpFileOpenMode.create,
-      );
-      await w.writeBytes(Uint8List.fromList(utf8.encode(text)));
-      await w.close();
-      w = null;
-      ok = true;
-    } finally {
-      try {
-        await w?.close();
-      } catch (_) {}
-      if (!ok) {
-        try {
-          await sftp.remove(tmp);
-        } catch (_) {}
-      }
-    }
-    try {
-      await sftp.rename(tmp, path);
-    } catch (_) {
-      try {
-        await sftp.remove(tmp);
-      } catch (_) {}
-      rethrow;
-    }
+    if (mounted && sftp == _sftp && _path == dir) await _refresh();
   }
 
   Future<void> _upload() async {
     final l10n = AppLocalizations.of(context);
     final sftp = _sftp;
-    if (sftp == null) return;
-    // Snapshot: navigating while the picker or a transfer runs must not
-    // redirect the remaining files into another folder.
+    if (sftp == null || _uploading) return;
     final dir = _path;
-    final files = await FilePicker.pickFiles();
-    if (files.isEmpty) return;
+    setState(() => _uploading = true);
     try {
+      final files = await FilePicker.pickFiles();
       for (final f in files) {
-        if (!mounted) break;
-        Transfer? t;
+        if (!mounted || sftp != _sftp) break;
+        Transfer? transfer;
         try {
+          if (!isChildName(f.name)) throw FormatException(l10n.invalidFilename);
           final remotePath = joinPath(dir, f.name);
-          var exists = false;
-          try {
-            await sftp.stat(remotePath);
-            exists = true;
-          } catch (_) {}
-          if (exists) {
+          final existing = await existingFile(sftp, remotePath);
+          if (!mounted || sftp != _sftp) break;
+          if (existing != null) {
+            if (!existing.isFile) {
+              toast(l10n.cannotReplaceType);
+              continue;
+            }
             if (!await confirm(
               l10n.overwriteTitle,
-              l10n.fileExistsReplace(f.name),
+              l10n.fileExistsReplace(remotePath),
               ok: l10n.replace,
               destructive: true,
             )) {
               continue;
             }
           }
-          if (!mounted) break;
-          t = Transfer(f.name, true, await f.length());
-          if (!mounted) break;
-          _trackTransfer(t);
-          final remote = await sftp.open(
+          final length = await f.length();
+          if (!mounted || sftp != _sftp) break;
+          transfer = Transfer(f.name, true, length);
+          _trackTransfer(transfer);
+          await writeRemoteFile(
+            sftp,
             remotePath,
-            mode:
-                SftpFileOpenMode.create |
-                SftpFileOpenMode.truncate |
-                SftpFileOpenMode.write,
+            f.readAsByteStream(),
+            length: length,
+            original: existing,
+            onProgress: transfer.update,
           );
-          try {
-            await remote
-                .write(f.readAsByteStream(), onProgress: t.update)
-                .done;
-          } finally {
-            try {
-              await remote.close();
-            } catch (_) {}
-          }
-          t.finish();
+          transfer.finish();
         } catch (err) {
-          t?.finish(_msg(err));
-          toast(l10n.uploadFailed(f.name, _msg(err)));
+          final message = err is RemoteFileChanged
+              ? l10n.uploadConflict
+              : _msg(err);
+          transfer?.finish(message);
+          toast(l10n.uploadFailed(f.name, message));
         }
       }
+      if (files.isNotEmpty && mounted && _path == dir && _sftp == sftp) {
+        await _refresh();
+      }
+    } catch (error) {
+      toast(l10n.failedWithError(_msg(error)));
     } finally {
-      try {
-        await FilePicker.clearTemporaryFiles();
-      } catch (_) {}
+      if (mounted) setState(() => _uploading = false);
     }
-    if (mounted) await _refresh();
   }
 
   /// Resolves a typed name against [dir]: absolute input stays absolute,
@@ -653,7 +523,11 @@ class _SftpScreenState extends State<SftpScreen> {
     final sftp = _sftp;
     if (sftp == null) return;
     final dir = _path;
-    final name = await promptText(l10n.newFolder, label: l10n.name, ok: l10n.create);
+    final name = await promptText(
+      l10n.newFolder,
+      label: l10n.name,
+      ok: l10n.create,
+    );
     if (name == null || name.trim().isEmpty) return;
     try {
       await sftp.mkdir(_resolvePath(dir, name));
@@ -668,7 +542,11 @@ class _SftpScreenState extends State<SftpScreen> {
     final sftp = _sftp;
     if (sftp == null) return;
     final dir = _path;
-    final name = await promptText(l10n.newFile, label: l10n.name, ok: l10n.create);
+    final name = await promptText(
+      l10n.newFile,
+      label: l10n.name,
+      ok: l10n.create,
+    );
     if (name == null || name.trim().isEmpty) return;
     SftpFile? f;
     var created = false;
@@ -696,17 +574,17 @@ class _SftpScreenState extends State<SftpScreen> {
     final sftp = _sftp;
     if (sftp == null) return;
     final source = joinPath(dir, e.filename);
-    final name = await promptText(l10n.rename, initial: e.filename, ok: l10n.rename);
+    final name = await promptText(
+      l10n.rename,
+      initial: e.filename,
+      ok: l10n.rename,
+    );
     if (name == null || name.trim().isEmpty) return;
     final target = _resolvePath(dir, name);
     if (target == source) return;
     try {
-      var exists = false;
-      try {
-        await sftp.stat(target);
-        exists = true;
-      } catch (_) {}
-      if (exists &&
+      final destination = await existingFile(sftp, target);
+      if (destination != null &&
           !await confirm(
             l10n.replace,
             l10n.fileExistsReplace(target),
@@ -775,6 +653,10 @@ class _SftpScreenState extends State<SftpScreen> {
     for (final i in items) {
       if (!mounted) return false;
       if (i.filename == '.' || i.filename == '..') continue;
+      if (!isChildName(i.filename)) {
+        ok = false;
+        continue;
+      }
       final p = joinPath(path, i.filename);
       if (i.attr.isDirectory) {
         if (!await _deleteRecursive(sftp, p, depth + 1)) ok = false;
@@ -889,7 +771,7 @@ class _SftpScreenState extends State<SftpScreen> {
                   title: Text(l10n.openWithShare),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _share(e, dir);
+                    _download(e, dir, share: true);
                   },
                 ),
               ],
@@ -939,440 +821,145 @@ class _SftpScreenState extends State<SftpScreen> {
     );
   }
 
-  Widget _breadcrumbs() {
-    final l10n = AppLocalizations.of(context);
-    final parts = _path.split('/').where((p) => p.isNotEmpty).toList();
-    final crumbs = <Widget>[_crumb('/', '/')];
-    var acc = '';
-    for (final p in parts) {
-      acc = '$acc/$p';
-      crumbs.add(const Icon(Icons.chevron_right, size: 16));
-      crumbs.add(_crumb(p, acc));
-    }
-    return SizedBox(
-      height: 40,
-      child: Row(
-        children: [
-          if (_path != '/' && _sftp != null)
-            IconButton(
-              tooltip: l10n.upOneFolder,
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.arrow_upward, size: 18),
-              onPressed: () => _open(parentPath(_path)),
-            ),
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              reverse: true,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              children: [Row(children: crumbs)],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _crumb(String label, String path) => InkWell(
-    onTap: () => _open(path),
-    borderRadius: BorderRadius.circular(4),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontWeight: path == _path ? FontWeight.bold : FontWeight.normal,
-        ),
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
-    if (widget.embedded) {
-      // File rows use the app theme independently of the terminal palette.
-      return Material(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: Column(
-          children: [
-            _toolbar(context),
-            Expanded(
-              child: Stack(
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final content = _error == null
+        ? SftpBrowser(
+            profile: widget.profile,
+            session: widget.session,
+            path: _path,
+            home: _home,
+            items: _items,
+            loading: _loading,
+            uploading: _uploading,
+            onOpen: _open,
+            onGoTo: _goTo,
+            onRefresh: _refresh,
+            onTap: _tap,
+            onActions: (entry) => _fileActions(entry, _path),
+            onNewFolder: _mkdir,
+            onNewFile: _newFile,
+            onUpload: _upload,
+            transfers: _transfers.isEmpty ? null : _transferList(),
+          )
+        : Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _body(context),
-                  if (_sftp != null && _error == null)
-                    PositionedDirectional(
-                      end: 16,
-                      bottom: 16,
-                      child: _fabColumn(),
-                    ),
+                  Icon(
+                    Icons.link_off_rounded,
+                    size: 44,
+                    color: theme.colorScheme.error,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.profile.address,
+                    textDirection: TextDirection.ltr,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(_error!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _connect,
+                    label: Text(l10n.retry),
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
                 ],
               ),
             ),
-          ],
-        ),
-      );
+          );
+    if (widget.embedded) {
+      return Material(color: theme.scaffoldBackgroundColor, child: content);
     }
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          tooltip: AppLocalizations.of(context).closeSftp,
-          icon: const Icon(Icons.close),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: _title(context),
-        actions: _toolbarActions(context),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(40),
-          child: _breadcrumbs(),
-        ),
+        title: Text(l10n.sftpFiles),
+        leading: CloseButton(onPressed: () => Navigator.maybePop(context)),
       ),
-      floatingActionButton: _sftp == null ? null : _fabColumn(),
-      body: _body(context),
+      body: SafeArea(child: content),
     );
   }
 
-  Widget _title(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text(
-        'SFTP · ${widget.profile.displayName}',
-        style: const TextStyle(fontSize: 16),
-        overflow: TextOverflow.ellipsis,
-      ),
-      Text(
-        widget.profile.address,
-        style: TextStyle(
-          fontSize: 12,
-          color: Theme.of(context).colorScheme.outline,
-        ),
-        overflow: TextOverflow.ellipsis,
-      ),
-    ],
-  );
+  Future<void> _goTo() async {
+    final l10n = AppLocalizations.of(context);
+    final sftp = _sftp;
+    if (sftp == null) return;
+    final dir = _path;
+    final text = await promptText(l10n.goToPath, initial: dir, ok: l10n.go);
+    if (text == null || text.trim().isEmpty || !mounted || sftp != _sftp) {
+      return;
+    }
+    final input = text.trim();
+    try {
+      final resolved = await sftp.absolute(_resolvePath(dir, input));
+      if (mounted && sftp == _sftp) await _open(resolved);
+    } catch (e) {
+      toast(l10n.cannotOpenPath(input, _msg(e)));
+    }
+  }
 
-  Widget _toolbar(BuildContext context) {
+  Widget _transferList() {
+    final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surface,
-      child: Column(
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(
-              children: [
-                const SizedBox(width: 8),
-                Expanded(child: _title(context)),
-                ..._toolbarActions(context),
-              ],
+    return ListView.builder(
+      shrinkWrap: true,
+      itemCount: _transfers.length,
+      itemBuilder: (_, i) {
+        final t = _transfers[i];
+        return ListenableBuilder(
+          key: ObjectKey(t),
+          listenable: t,
+          builder: (_, _) => ListTile(
+            dense: true,
+            leading: Icon(
+              t.error != null
+                  ? Icons.error_outline
+                  : t.finished
+                  ? Icons.check_circle_outline
+                  : t.upload
+                  ? Icons.upload
+                  : Icons.download,
+              size: 20,
+              color: t.error != null ? cs.error : cs.primary,
             ),
-          ),
-          _breadcrumbs(),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _toolbarActions(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return [
-      IconButton(
-        tooltip: l10n.home,
-        icon: const Icon(Icons.home_outlined),
-        onPressed: _sftp == null ? null : () => _open(_home),
-      ),
-      IconButton(
-        tooltip: l10n.goToPath,
-        icon: const Icon(Icons.drive_folder_upload_outlined),
-        onPressed: _sftp == null
-            ? null
-            : () async {
-                final p = await promptText(
-                  l10n.goToPath,
-                  initial: _path,
-                  ok: l10n.go,
-                );
-                if (p == null || p.trim().isEmpty) return;
-                final sftp = _sftp;
-                if (sftp == null) return;
-                final input = p.trim();
-                try {
-                  // Normalize relative input so breadcrumbs and ".." stay sane.
-                  await _open(await sftp.absolute(input));
-                } catch (e) {
-                  toast(l10n.cannotOpenPath(input, _msg(e)));
-                }
-              },
-      ),
-      PopupMenuButton<String>(
-        onSelected: (v) {
-          switch (v) {
-            case 'hidden':
-              setState(() => _showHidden = !_showHidden);
-            case 'name':
-              setState(() => _sort = _Sort.name);
-            case 'size':
-              setState(() => _sort = _Sort.size);
-            case 'date':
-              setState(() => _sort = _Sort.date);
-            case 'newfile':
-              _newFile();
-            case 'copy':
-              Clipboard.setData(ClipboardData(text: _path));
-              toast(l10n.pathCopied);
-          }
-        },
-        itemBuilder: (_) => [
-          CheckedPopupMenuItem(
-            value: 'hidden',
-            checked: _showHidden,
-            child: Text(l10n.showHiddenFiles),
-          ),
-          const PopupMenuDivider(),
-          CheckedPopupMenuItem(
-            value: 'name',
-            checked: _sort == _Sort.name,
-            child: Text(l10n.sortByName),
-          ),
-          CheckedPopupMenuItem(
-            value: 'size',
-            checked: _sort == _Sort.size,
-            child: Text(l10n.sortBySize),
-          ),
-          CheckedPopupMenuItem(
-            value: 'date',
-            checked: _sort == _Sort.date,
-            child: Text(l10n.sortByDate),
-          ),
-          const PopupMenuDivider(),
-          if (_sftp != null)
-            PopupMenuItem(value: 'newfile', child: Text(l10n.newFile)),
-          PopupMenuItem(value: 'copy', child: Text(l10n.copyCurrentPath)),
-        ],
-      ),
-    ];
-  }
-
-  Widget _fabColumn() {
-    final l10n = AppLocalizations.of(context);
-    final tag = widget.session?.hashCode ?? identityHashCode(this);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        FloatingActionButton.small(
-          heroTag: 'mkdir-$tag',
-          tooltip: l10n.newFolder,
-          onPressed: _sftp == null ? null : _mkdir,
-          child: const Icon(Icons.create_new_folder_outlined),
-        ),
-        const SizedBox(height: 10),
-        FloatingActionButton.extended(
-          heroTag: 'upload-$tag',
-          onPressed: _sftp == null ? null : _upload,
-          icon: const Icon(Icons.upload),
-          label: Text(l10n.upload),
-        ),
-      ],
-    );
-  }
-
-  Widget _body(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final visible = _visible;
-    return Column(
-      children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        for (final t in _transfers)
-          ListenableBuilder(
-            listenable: t,
-            builder: (_, _) => ListTile(
-              dense: true,
-              leading: Icon(
-                t.error != null
-                    ? Icons.error_outline
-                    : t.upload
-                    ? Icons.upload
-                    : Icons.download,
-                size: 20,
-                color: t.error != null ? Colors.redAccent : null,
-              ),
-              title: Text(t.name, overflow: TextOverflow.ellipsis),
-              subtitle: t.error != null
-                  ? Text(
-                      t.error!,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.redAccent,
+            title: Text(t.name, overflow: TextOverflow.ellipsis),
+            subtitle: t.error != null
+                ? Text(
+                    t.error!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: cs.error),
+                  )
+                : t.finished
+                ? Text(l10n.transferComplete)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        [
+                          formatSize(t.done),
+                          if (t.total != null) formatSize(t.total),
+                        ].join(' / '),
                       ),
-                    )
-                  : LinearProgressIndicator(value: t.progress),
-              trailing: Text(
-                '${formatSize(t.done)}${t.total != null ? ' / ${formatSize(t.total)}' : ''}',
-                style: const TextStyle(fontSize: 11),
-              ),
-            ),
+                      LinearProgressIndicator(value: t.progress),
+                    ],
+                  ),
+            trailing: t.finished
+                ? IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: l10n.dismiss,
+                    onPressed: () => setState(() => _transfers.remove(t)),
+                  )
+                : null,
           ),
-        Expanded(
-          child: _error != null
-              ? Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.error_outline,
-                          size: 48,
-                          color: Colors.redAccent,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(_error!, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: _connect,
-                          child: Text(l10n.retry),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _refresh,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 140),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    itemCount:
-                        (visible.isEmpty && !_loading ? 1 : visible.length) +
-                        (_path == '/' ? 0 : 1),
-                    itemBuilder: (ctx, i) {
-                      if (_path != '/' && i == 0) {
-                        return ListTile(
-                          leading: const Icon(Icons.arrow_upward),
-                          title: const Text('..'),
-                          onTap: () => _open(parentPath(_path)),
-                        );
-                      }
-                      if (visible.isEmpty) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 32,
-                            horizontal: 16,
-                          ),
-                          child: Column(
-                            children: [
-                              Icon(
-                                Icons.folder_open_rounded,
-                                size: 44,
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                              const SizedBox(height: 12),
-                              if (_items.isEmpty)
-                                Text(l10n.emptyFolder)
-                              else
-                                TextButton.icon(
-                                  onPressed: () =>
-                                      setState(() => _showHidden = true),
-                                  icon: const Icon(Icons.visibility_outlined),
-                                  label: Text(l10n.showHiddenFiles),
-                                ),
-                            ],
-                          ),
-                        );
-                      }
-                      final e = visible[i - (_path == '/' ? 0 : 1)];
-                      final dir = e.attr.isDirectory;
-                      final link = e.attr.isSymbolicLink;
-                      final mtime = e.attr.modifyTime;
-                      final date = mtime == null
-                          ? ''
-                          : DateTime.fromMillisecondsSinceEpoch(
-                              mtime * 1000,
-                            ).toString().substring(0, 16);
-                      return ListTile(
-                        leading: Icon(
-                          dir
-                              ? Icons.folder
-                              : link
-                              ? Icons.link
-                              : _iconFor(e.filename),
-                          color: dir
-                              ? Theme.of(context).colorScheme.primary
-                              : null,
-                        ),
-                        title: Text(
-                          e.filename,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          [
-                            e.longname.split(RegExp(r'\s+')).first,
-                            if (!dir) formatSize(e.attr.size),
-                            date,
-                          ].where((s) => s.isNotEmpty).join('  ·  '),
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        onTap: () => _tap(e),
-                        onLongPress: () => _fileActions(e, _path),
-                        trailing: IconButton(
-                          tooltip: MaterialLocalizations.of(
-                            context,
-                          ).showMenuTooltip,
-                          icon: const Icon(Icons.more_vert),
-                          onPressed: () => _fileActions(e, _path),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-        ),
-      ],
+        );
+      },
     );
-  }
-
-  IconData _iconFor(String name) {
-    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-    return switch (ext) {
-      'png' ||
-      'jpg' ||
-      'jpeg' ||
-      'gif' ||
-      'webp' ||
-      'svg' => Icons.image_outlined,
-      'zip' ||
-      'gz' ||
-      'tar' ||
-      'tgz' ||
-      'xz' ||
-      'bz2' ||
-      '7z' ||
-      'rar' => Icons.archive_outlined,
-      'sh' ||
-      'py' ||
-      'js' ||
-      'ts' ||
-      'dart' ||
-      'go' ||
-      'rs' ||
-      'c' ||
-      'cpp' ||
-      'java' ||
-      'php' ||
-      'rb' => Icons.code,
-      'json' ||
-      'yaml' ||
-      'yml' ||
-      'toml' ||
-      'ini' ||
-      'conf' ||
-      'env' ||
-      'xml' => Icons.settings_applications_outlined,
-      'log' || 'txt' || 'md' => Icons.article_outlined,
-      'mp4' || 'mkv' || 'mov' || 'avi' => Icons.movie_outlined,
-      'mp3' || 'wav' || 'flac' || 'ogg' => Icons.audiotrack_outlined,
-      'pdf' => Icons.picture_as_pdf_outlined,
-      _ => Icons.insert_drive_file_outlined,
-    };
   }
 }
 
@@ -1396,6 +983,8 @@ class _TextEditorState extends State<_TextEditor> {
   bool _dirty = false;
   bool _saving = false;
   bool _savedOnce = false;
+  bool _conflict = false;
+  late String _lastSaved = widget.initial;
 
   @override
   void dispose() {
@@ -1405,11 +994,13 @@ class _TextEditorState extends State<_TextEditor> {
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
+    if (_saving || !_dirty || _conflict) return;
     final snapshot = _c.text;
     setState(() => _saving = true);
     try {
       await widget.onSave(snapshot);
       _savedOnce = true;
+      _lastSaved = snapshot;
       if (mounted) {
         setState(() {
           // Only clean when nothing was typed while the save was running.
@@ -1417,6 +1008,8 @@ class _TextEditorState extends State<_TextEditor> {
         });
       }
       toast(l10n.saved);
+    } on RemoteFileChanged {
+      if (mounted) setState(() => _conflict = true);
     } catch (e) {
       toast(l10n.saveFailed('$e'));
     } finally {
@@ -1428,9 +1021,9 @@ class _TextEditorState extends State<_TextEditor> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return PopScope(
-      canPop: !_dirty,
+      canPop: !_dirty && !_saving,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
+        if (didPop || _saving) return;
         if (await confirm(
           l10n.discardChangesTitle,
           l10n.discardChangesMessage,
@@ -1450,7 +1043,7 @@ class _TextEditorState extends State<_TextEditor> {
           actions: [
             IconButton(
               tooltip: l10n.save,
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || !_dirty || _conflict ? null : _save,
               icon: _saving
                   ? const SizedBox(
                       width: 18,
@@ -1461,25 +1054,53 @@ class _TextEditorState extends State<_TextEditor> {
             ),
           ],
         ),
-        body: TextField(
-          controller: _c,
-          readOnly: _saving,
-          expands: true,
-          maxLines: null,
-          autocorrect: false,
-          enableSuggestions: false,
-          keyboardType: TextInputType.multiline,
-          textAlignVertical: TextAlignVertical.top,
-          style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 13),
-          onChanged: (_) {
-            if (!_dirty) setState(() => _dirty = true);
-          },
-          decoration: const InputDecoration(
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            filled: false,
-            contentPadding: EdgeInsets.all(12),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (_conflict)
+                MaterialBanner(
+                  content: Text(l10n.remoteChanged),
+                  actions: [
+                    TextButton(
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: _c.text));
+                        toast(l10n.draftCopied);
+                      },
+                      child: Text(l10n.copyDraft),
+                    ),
+                  ],
+                ),
+              Expanded(
+                child: TextField(
+                  controller: _c,
+                  textDirection: TextDirection.ltr,
+                  smartQuotesType: SmartQuotesType.disabled,
+                  smartDashesType: SmartDashesType.disabled,
+                  readOnly: _saving,
+                  expands: true,
+                  maxLines: null,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.multiline,
+                  textAlignVertical: TextAlignVertical.top,
+                  style: const TextStyle(
+                    fontFamily: 'SourceCodePro',
+                    fontSize: 13,
+                  ),
+                  onChanged: (_) {
+                    final dirty = _c.text != _lastSaved;
+                    if (dirty != _dirty) setState(() => _dirty = dirty);
+                  },
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    contentPadding: EdgeInsets.all(12),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:dartssh2/dartssh2.dart';
 
@@ -9,6 +10,14 @@ import 'store.dart';
 
 typedef LogFn = void Function(String line);
 
+// Parsing encrypted private keys is expensive. Keep it off the UI isolate.
+Future<List<SSHKeyPair>> _parseKey(String pem, String? passphrase) =>
+    Isolate.run(() => SSHKeyPair.fromPem(pem, passphrase));
+
+/// Never substitute a stored password for an OTP or a password change prompt.
+bool isPasswordPrompt(String prompt) =>
+    RegExp(r'^password\s*:?$', caseSensitive: false).hasMatch(prompt.trim());
+
 /// Builds an authenticated [SSHClient] for a profile: jump hosts, host key
 /// verification, key/password/keyboard-interactive auth.
 class SshConnector {
@@ -16,8 +25,11 @@ class SshConnector {
 
   final Store store;
 
-  Future<List<SSHClient>> connect(SshProfile profile,
-      {LogFn? log, void Function(String banner)? onBanner}) async {
+  Future<List<SSHClient>> connect(
+    SshProfile profile, {
+    LogFn? log,
+    void Function(String banner)? onBanner,
+  }) async {
     final chain = <SshProfile>[];
     var current = profile;
     final seen = <String>{profile.id};
@@ -39,10 +51,14 @@ class SshConnector {
     try {
       for (final p in chain) {
         final via = clients.isEmpty ? null : clients.last;
-        log?.call(via == null
-            ? 'Connecting to ${p.host}:${p.port}…'
-            : 'Connecting to ${p.host}:${p.port} via ${chain[clients.length - 1].displayName}…');
-        clients.add(await _connectOne(p, via: via, log: log, onBanner: onBanner));
+        log?.call(
+          via == null
+              ? 'Connecting to ${p.host}:${p.port}…'
+              : 'Connecting to ${p.host}:${p.port} via ${chain[clients.length - 1].displayName}…',
+        );
+        clients.add(
+          await _connectOne(p, via: via, log: log, onBanner: onBanner),
+        );
       }
     } catch (_) {
       for (final c in clients.reversed) {
@@ -55,21 +71,37 @@ class SshConnector {
     return clients;
   }
 
-  Future<SSHClient> _connectOne(SshProfile p,
-      {SSHClient? via, LogFn? log, void Function(String)? onBanner}) async {
-    final timeout = Duration(seconds: p.readyTimeout <= 0 ? 20 : p.readyTimeout);
+  Future<SSHClient> _connectOne(
+    SshProfile p, {
+    SSHClient? via,
+    LogFn? log,
+    void Function(String)? onBanner,
+  }) async {
+    final timeout = Duration(
+      seconds: p.readyTimeout <= 0 ? 20 : p.readyTimeout,
+    );
     final identities = <SSHIdentity>[];
     if (p.auth == AuthType.auto || p.auth == AuthType.publicKey) {
       identities.addAll(await _loadIdentities(p, log));
     }
-    String? storedPassword = await store.passwordFor(p.id);
+    if (p.auth == AuthType.publicKey && identities.isEmpty) {
+      throw SSHAuthAbortError('No usable private key');
+    }
+    final allowPassword =
+        p.auth == AuthType.auto || p.auth == AuthType.password;
+    final allowInteractive =
+        p.auth == AuthType.auto || p.auth == AuthType.keyboardInteractive;
+    String? storedPassword = p.auth == AuthType.publicKey
+        ? null
+        : await store.connectionPassword(p);
+    var rememberPassword = storedPassword != null;
     final hostPort = '${p.host}:${p.port}';
     final verifiedHostKeys = <String, bool>{};
 
     // dartssh2 marks the password method exhausted after one failure, and the
     // failed client owns (and closes) its socket, so a retry reconnects.
     const maxAttempts = 3;
-    for (var attempt = 0;; attempt++) {
+    for (var attempt = 0; ; attempt++) {
       final SSHSocket socket = via != null
           ? await via.forwardLocal(p.host, p.port).timeout(timeout)
           : await SSHSocket.connect(p.host, p.port, timeout: timeout);
@@ -112,7 +144,7 @@ class SshConnector {
             return verifiedHostKeys[value] = decision != HostKeyDecision.reject;
           },
           onUserauthBanner: onBanner,
-          onPasswordRequest: (p.auth == AuthType.publicKey)
+          onPasswordRequest: !allowPassword
               ? null
               : () async {
                   passwordTries++;
@@ -121,30 +153,33 @@ class SshConnector {
                     return storedPassword;
                   }
                   if (passwordTries > 3) return null;
+                  final strings = dialogStrings;
+                  if (strings == null) return null;
                   final r = await promptSecret(
-                    title: 'Password for ${p.address}',
+                    title: strings.passwordForHost(p.address),
                     message: attempt > 0 || passwordTries > 1
-                        ? 'Authentication failed, try again.'
+                        ? strings.authenticationRetry
                         : null,
                   );
                   if (r == null || r.value.isEmpty) return null;
                   passwordSubmitted = true;
-                  if (r.remember) {
-                    await store.savePassword(p.id, r.value);
-                    storedPassword = r.value;
-                  }
+                  // A failed attempt must not replace a saved credential.
+                  rememberPassword = r.remember;
+                  pendingNewPassword = r.remember ? r.value : null;
                   return r.value;
                 },
-          onChangePasswordRequest: (p.auth == AuthType.publicKey)
+          onChangePasswordRequest: !allowPassword
               ? null
               : (prompt) async {
                   final response = await promptPasswordChange(prompt);
                   if (response == null) return null;
                   storedPassword = response.newPassword;
-                  pendingNewPassword = response.newPassword;
+                  pendingNewPassword = rememberPassword
+                      ? response.newPassword
+                      : null;
                   return response;
                 },
-          onUserInfoRequest: (p.auth == AuthType.publicKey)
+          onUserInfoRequest: !allowInteractive
               ? null
               : (request) async {
                   // Bound a server that keeps asking for more rounds.
@@ -152,9 +187,7 @@ class SshConnector {
                   // Answer a single hidden "Password:" prompt with the stored password once.
                   if (request.prompts.length == 1 &&
                       !request.prompts.first.echo &&
-                      request.prompts.first.promptText
-                          .toLowerCase()
-                          .contains('password') &&
+                      isPasswordPrompt(request.prompts.first.promptText) &&
                       storedPassword != null &&
                       passwordTries == 0) {
                     passwordTries++;
@@ -170,7 +203,7 @@ class SshConnector {
           await client.authenticated;
           final newPassword = pendingNewPassword;
           if (newPassword != null) {
-            await store.savePassword(p.id, newPassword);
+            await _remember(() => store.savePassword(p, newPassword));
           }
           log?.call('Authenticated as ${p.user}@${p.host}');
           return client;
@@ -201,45 +234,68 @@ class SshConnector {
     }
   }
 
+  Future<void> _remember(Future<void> Function() save) async {
+    try {
+      await save();
+    } catch (_) {
+      // Failing to store a preference must not take down a valid session.
+      final strings = dialogStrings;
+      if (strings != null) toast(strings.credentialNotSaved);
+    }
+  }
+
   Future<List<SSHKeyPair>> _loadIdentities(SshProfile p, LogFn? log) async {
-    if (p.keyId == null) return [];
-    final key = store.keyById(p.keyId);
-    final pem = await store.keyPem(p.keyId!);
+    final id = p.keyId;
+    if (id == null) return [];
+    final key = store.keyById(id);
+    final pem = await store.keyPem(id);
     if (key == null || pem == null) {
       log?.call('Selected private key is missing');
       return [];
     }
-    String? passphrase;
-    if (SSHKeyPair.isEncryptedPem(pem)) {
-      passphrase = await store.keyPassphrase(key.id);
-      for (var attempt = 0; attempt < 3; attempt++) {
-        if (passphrase != null) {
-          try {
-            return SSHKeyPair.fromPem(pem, passphrase);
-          } catch (_) {}
-        }
-        final r = await promptSecret(
-          title: 'Passphrase for key "${key.name}"',
-          label: 'Passphrase',
-          message: attempt > 0 ? 'Wrong passphrase, try again.' : null,
-        );
-        if (r == null) return [];
-        passphrase = r.value;
-        if (r.remember) {
-          try {
-            final pairs = SSHKeyPair.fromPem(pem, passphrase);
-            await store.saveKey(key, pem: pem, passphrase: passphrase);
-            return pairs;
-          } catch (_) {}
-        }
-      }
-      return [];
-    }
+
     try {
-      return SSHKeyPair.fromPem(pem);
-    } catch (e) {
-      log?.call('Cannot parse private key "${key.name}": $e');
+      if (!SSHKeyPair.isEncryptedPem(pem)) {
+        return await _parseKey(pem, null);
+      }
+    } catch (_) {
+      log?.call('Cannot parse the selected private key');
       return [];
     }
+
+    final saved = await store.keyPassphrase(id);
+    if (saved != null) {
+      try {
+        return await _parseKey(pem, saved);
+      } catch (_) {
+        // Offer a fresh prompt when the remembered passphrase is out of date.
+      }
+    }
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final strings = dialogStrings;
+      if (strings == null) return [];
+      final input = await promptSecret(
+        title: strings.passphraseForKey(key.name),
+        label: strings.passphrase,
+        message: attempt > 0 || saved != null
+            ? strings.wrongKeyPassphrase
+            : null,
+      );
+      if (input == null) throw SSHAuthAbortError('Passphrase prompt cancelled');
+      final List<SSHKeyPair> pairs;
+      try {
+        pairs = await _parseKey(pem, input.value);
+      } catch (_) {
+        continue;
+      }
+      if (input.remember) {
+        await _remember(
+          () => store.rememberKeyPassphrase(id, pem, input.value),
+        );
+      }
+      return pairs;
+    }
+    log?.call('Cannot unlock the selected private key');
+    return [];
   }
 }

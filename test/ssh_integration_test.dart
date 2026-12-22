@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nabby/models/profile.dart';
 import 'package:nabby/services/keys.dart';
 import 'package:nabby/services/session.dart';
+import 'package:nabby/services/sftp_files.dart';
 import 'package:nabby/services/settings.dart';
 import 'package:nabby/services/ssh_connector.dart';
 import 'package:nabby/services/store.dart';
@@ -148,6 +149,60 @@ void main() {
     expect(utf8.decode(banner), startsWith('SSH-2.0'));
     sock.destroy();
     await s.close();
+  });
+
+  test('edits and uploads preserve the destination on failure or conflict', () async {
+    final profile = await profileWithKey('user_key');
+    final clients = await SshConnector(store).connect(profile);
+    final sftp = await clients.last.sftp();
+    final dir = '${await sftp.absolute('.')}/.nabby-writes-${DateTime.now().microsecondsSinceEpoch}';
+    final path = '$dir/app.sh';
+    await sftp.mkdir(dir);
+    addTearDown(() async {
+      try {
+        for (final item in await sftp.listdir(dir)) {
+          if (isChildName(item.filename)) await sftp.remove('$dir/${item.filename}');
+        }
+        await sftp.rmdir(dir);
+      } finally {
+        sftp.close();
+        await clients.last.close();
+      }
+    });
+    final original = utf8.encode('release 1');
+    await writeRemoteFile(sftp, path, Stream.value(original),
+        length: original.length, original: null);
+    await sftp.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(int.parse('750', radix: 8))));
+    final before = await sftp.stat(path);
+
+    Future<List<int>> read() async {
+      final file = await sftp.open(path);
+      try {
+        return await file.readBytes();
+      } finally {
+        await file.close();
+      }
+    }
+    await expectLater(writeRemoteFile(sftp, path, Stream.value(utf8.encode('cut')),
+        length: 100, original: before), throwsA(isA<SftpError>()));
+    expect(await read(), original);
+    await expectLater(writeRemoteFile(sftp, path, Stream.error(StateError('interrupted')),
+        length: 100, original: before), throwsA(anything));
+    expect(await read(), original);
+    final next = utf8.encode('release 2');
+    await expectLater(writeRemoteFile(sftp, path, Stream.value(next),
+        length: next.length, original: before, originalBytes: utf8.encode('release 0')),
+        throwsA(isA<RemoteFileChanged>()));
+    expect(await read(), original);
+    await expectLater(writeRemoteFile(sftp, path, Stream.value(next),
+        length: next.length, original: null), throwsA(isA<RemoteFileChanged>()));
+    expect(await read(), original);
+    await writeRemoteFile(sftp, path, Stream.value(next),
+        length: next.length, original: before, originalBytes: original);
+    expect(await read(), next);
+    expect((await sftp.stat(path)).mode!.value & 0x1ff, int.parse('750', radix: 8));
+    expect((await sftp.listdir(dir)).where((f) => isChildName(f.filename))
+        .map((e) => e.filename), ['app.sh']);
   });
 
   test('sftp operations', () async {

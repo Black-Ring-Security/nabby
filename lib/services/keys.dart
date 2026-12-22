@@ -11,6 +11,12 @@ class GeneratedKey {
 }
 
 class KeyTools {
+  /// OpenSSH comments can differ even when the public key is identical.
+  static String publicIdentity(String publicLine) {
+    final parts = publicLine.trim().split(RegExp(r'\s+'));
+    return parts.length >= 2 ? '${parts[0]} ${parts[1]}' : publicLine.trim();
+  }
+
   /// Generates a new Ed25519 key pair in OpenSSH format.
   static GeneratedKey generateEd25519(String comment, {String? passphrase}) {
     final signing = ed25519.SigningKey.generate();
