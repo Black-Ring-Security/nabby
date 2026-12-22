@@ -209,11 +209,10 @@ class TerminalSession extends InteractiveTerminalSession {
     if (state != SessionState.connected) return;
     state = SessionState.disconnected;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
-      BackgroundKeepAlive.notify(
-        'Disconnected from ${profile.displayName}',
-        e != null ? _describe(e) : 'The SSH session was closed',
-      );
+    if (settings.backgroundService &&
+        lifecycle != null &&
+        lifecycle != AppLifecycleState.resumed) {
+      BackgroundKeepAlive.notifyDisconnect(profile.displayName, settings.locale);
     }
     _shell = null;
     terminal.write(
@@ -394,7 +393,6 @@ class TerminalSession extends InteractiveTerminalSession {
   @override
   void dispose() {
     close();
-    controller.dispose();
     super.dispose();
   }
 }
@@ -406,6 +404,8 @@ class SftpSession extends SessionTab {
 
   /// Last directory visited, restored when the tab is reopened.
   String? path;
+  bool transferring = false;
+  bool Function()? handleBack;
   bool _closed = false;
 
   @override
@@ -419,9 +419,16 @@ class SftpSession extends SessionTab {
 
   void rememberPath(String p) => path = p;
 
+  void setTransferring(bool value) {
+    if (_closed || value == transferring) return;
+    transferring = value;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _closed = true;
+    handleBack = null;
     super.dispose();
   }
 }
@@ -436,6 +443,15 @@ class SessionManager extends ChangeNotifier {
   final LinuxEnvService linuxEnv;
   final List<SessionTab> sessions = [];
   int activeIndex = 0;
+  bool _workspaceVisible = false;
+
+  bool get workspaceVisible => _workspaceVisible && sessions.isNotEmpty;
+
+  void showHosts() {
+    if (!_workspaceVisible) return;
+    _workspaceVisible = false;
+    notifyListeners();
+  }
 
   SessionTab? get active => sessions.isEmpty
       ? null
@@ -446,16 +462,40 @@ class SessionManager extends ChangeNotifier {
     return a is InteractiveTerminalSession ? a : null;
   }
 
+  /// Reuse the last active shell only when the saved connection is unchanged.
+  /// "New terminal" and Duplicate always open an independent PTY.
+  TerminalSession? terminalFor(SshProfile profile) {
+    bool matches(TerminalSession tab) =>
+        tab.profile.id == profile.id &&
+        _sameConnection(tab.profile, profile) &&
+        (tab.state == SessionState.connected || tab.state == SessionState.connecting);
+    final current = active;
+    if (current is TerminalSession && matches(current)) return current;
+    return sessions.reversed.whereType<TerminalSession>().where(matches).firstOrNull;
+  }
+
+  void resumeOrOpen(SshProfile profile) {
+    final existing = terminalFor(profile);
+    if (existing != null) {
+      activate(sessions.indexOf(existing));
+    } else {
+      open(profile);
+    }
+  }
+
+  void _add(SessionTab tab) {
+    tab.addListener(notifyListeners);
+    sessions.add(tab);
+    activate(sessions.length - 1);
+  }
+
   TerminalSession open(SshProfile profile) {
     final s = TerminalSession(
       profile: profile,
       store: store,
       settings: settings,
     );
-    s.addListener(notifyListeners);
-    sessions.add(s);
-    activeIndex = sessions.length - 1;
-    notifyListeners();
+    _add(s);
     s.connect();
     return s;
   }
@@ -475,10 +515,7 @@ class SessionManager extends ChangeNotifier {
       kind: LocalShellKind.androidShell,
       linuxEnv: linuxEnv,
     );
-    s.addListener(notifyListeners);
-    sessions.add(s);
-    activeIndex = sessions.length - 1;
-    notifyListeners();
+    _add(s);
     s.connect();
     return s;
   }
@@ -499,19 +536,14 @@ class SessionManager extends ChangeNotifier {
       kind: LocalShellKind.linuxEnv,
       linuxEnv: linuxEnv,
     );
-    s.addListener(notifyListeners);
-    sessions.add(s);
-    activeIndex = sessions.length - 1;
-    notifyListeners();
+    _add(s);
     s.connect();
     return s;
   }
 
   /// Whether two profile objects describe the same SSH endpoint.
   static bool _sameConnection(SshProfile a, SshProfile b) =>
-      a.host == b.host &&
-      a.port == b.port &&
-      a.user == b.user &&
+      a.sameEndpoint(b) &&
       a.auth == b.auth &&
       a.keyId == b.keyId &&
       a.jumpHostId == b.jumpHostId &&
@@ -519,36 +551,32 @@ class SessionManager extends ChangeNotifier {
 
   /// Opens an SFTP tab, or brings back the existing one for this host.
   SftpSession openSftp(SshProfile profile) {
-    final existing = sessions
+    final tabs = sessions
         .whereType<SftpSession>()
-        .where((s) => s.profile.id == profile.id)
-        .firstOrNull;
-    if (existing != null && _sameConnection(existing.profile, profile)) {
-      activate(sessions.indexOf(existing));
-      return existing;
+        .where((s) => s.profile.id == profile.id);
+    final matching =
+        tabs.where((s) => _sameConnection(s.profile, profile)).firstOrNull;
+    if (matching != null) {
+      activate(sessions.indexOf(matching));
+      return matching;
     }
+    final existing = tabs.where((s) => !s.transferring).firstOrNull;
     if (existing != null) {
       // The host was edited since this tab was opened. The SFTP screen owns a
       // live connection built from the old profile, so drop the stale tab and
       // reopen it rather than mutating a live session's profile.
       final i = sessions.indexOf(existing);
-      final rememberedPath = existing.path;
+      final rememberedPath = existing.profile.sameEndpoint(profile) ? existing.path : null;
       sessions.removeAt(i);
       existing.removeListener(notifyListeners);
       existing.dispose();
       if (i < activeIndex) activeIndex--;
       final reopened = SftpSession(profile)..path = rememberedPath;
-      reopened.addListener(notifyListeners);
-      sessions.add(reopened);
-      activeIndex = sessions.length - 1;
-      notifyListeners();
+      _add(reopened);
       return reopened;
     }
     final s = SftpSession(profile);
-    s.addListener(notifyListeners);
-    sessions.add(s);
-    activeIndex = sessions.length - 1;
-    notifyListeners();
+    _add(s);
     return s;
   }
 
@@ -562,11 +590,14 @@ class SessionManager extends ChangeNotifier {
   }
 
   void activate(int i) {
+    if (i < 0 || i >= sessions.length) return;
+    _workspaceVisible = true;
     activeIndex = i;
     notifyListeners();
   }
 
   void reorder(int from, int to) {
+    if (from < 0 || from >= sessions.length || to < 0 || to >= sessions.length) return;
     final active = this.active;
     final s = sessions.removeAt(from);
     sessions.insert(to, s);
@@ -582,6 +613,7 @@ class SessionManager extends ChangeNotifier {
     sessions.removeAt(i);
     if (sessions.isEmpty) {
       activeIndex = 0;
+      _workspaceVisible = false;
     } else if (wasActive) {
       // Closing the active tab: select the tab that took its place (or the
       // previous one when it was the last).
@@ -604,4 +636,17 @@ class SessionManager extends ChangeNotifier {
 
   int get connectedCount =>
       sessions.where((s) => s.state == SessionState.connected).length;
+
+  int get liveCount => sessions.where((s) =>
+      s.state == SessionState.connected || s.state == SessionState.connecting).length;
+
+  @override
+  void dispose() {
+    for (final s in sessions) {
+      s.removeListener(notifyListeners);
+      s.dispose();
+    }
+    sessions.clear();
+    super.dispose();
+  }
 }

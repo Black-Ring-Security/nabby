@@ -44,9 +44,17 @@ class BackupKeys {
   }
 
   static Map<String, dynamic> decrypt(Map<String, dynamic> blob, String passphrase) {
+    if (blob['kdf'] != 'pbkdf2-hmac-sha256' ||
+        blob['cipher'] != 'aes-256-gcm' ||
+        blob['iterations'] != iterations) {
+      throw const FormatException('Unsupported key backup format');
+    }
     final salt = base64.decode('${blob['salt']}');
     final nonce = base64.decode('${blob['nonce']}');
     final data = base64.decode('${blob['data']}');
+    if (salt.length != 16 || nonce.length != 12 || data.length < 16) {
+      throw const FormatException('Incomplete key backup');
+    }
     final gcm = GCMBlockCipher(AESEngine())
       ..init(false, AEADParameters(KeyParameter(_derive(passphrase, salt)), 128, nonce, Uint8List(0)));
     final plain = gcm.process(data);

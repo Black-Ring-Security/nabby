@@ -17,15 +17,18 @@ val hasReleaseSigning = keystorePropertiesFile.exists() &&
     releaseSigningKeys.all { !keystoreProperties.getProperty(it).isNullOrBlank() }
 val releaseBuildRequested =
     gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
-// CI builds a release APK for smoke-testing without signing secrets. Set
-// ORG_GRADLE_PROJECT_allowDebugSigning=true there; local/Play builds still fail
-// without a real key so a debug-signed artifact can never be shipped by accident.
-val allowDebugSigning = project.hasProperty("allowDebugSigning")
+// Explicitly requested test releases can coexist with an installed Play copy.
+val allowDebugSigning = providers.gradleProperty("allowDebugSigning").orNull.toBoolean()
+val previewBuild = !hasReleaseSigning && allowDebugSigning
 
 android {
     namespace = "com.blackringsecurity.nabby"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+
+    buildFeatures {
+        resValues = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -34,8 +37,7 @@ android {
 
     defaultConfig {
         applicationId = "com.blackringsecurity.nabby"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        resValue("string", "app_name", "Nabby")
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -60,11 +62,13 @@ android {
                         "Create it, or build a debug variant."
                 )
             }
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            if (previewBuild) {
+                applicationIdSuffix = ".preview"
+                resValue("string", "app_name", "Nabby Preview")
             }
+            // Aggregate tasks like 'assemble' must never fall back to the
+            // debug key for the production application ID.
+            signingConfig = signingConfigs.getByName(if (previewBuild) "debug" else "release")
         }
     }
 

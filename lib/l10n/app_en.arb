@@ -3,10 +3,14 @@
   "appName": "Nabby",
   "cancel": "Cancel",
   "ok": "OK",
-  "homeSearchHint": "Search hosts or quick connect user@host:port",
+  "homeSearchHint": "Search hosts or enter user@host",
   "newHost": "New host",
-  "noHosts": "No hosts yet",
-  "noHostsHelp": "Add a host, type user@host above to quick connect, open Local Terminal / Linux env, or import Tabby from Settings.",
+  "noHosts": "Save your first host",
+  "noHostsHelp": "Add an SSH connection to open a terminal or browse files with SFTP.",
+  "androidShell": "Android shell",
+  "ubuntuLabel": "Ubuntu",
+  "noFavorites": "Star a host to find it here.",
+  "noRecent": "Hosts you connect to will appear here.",
   "favorites": "Favorites",
   "recent": "Recent",
   "ungrouped": "Ungrouped",
@@ -32,7 +36,7 @@
   "languageSystem": "System default",
   "security": "Security",
   "appLock": "App lock",
-  "appLockSubtitle": "Require fingerprint, face or device PIN when opening Nabby",
+  "appLockSubtitle": "Unlock with biometrics or your device PIN. Blocks screenshots and hides recent app previews.",
   "appLockUnsupported": "Set up a screen lock on this device to use app lock",
   "sftpFiles": "SFTP files",
   "paste": "Paste",
@@ -170,9 +174,9 @@
     "placeholders": { "error": { "type": "String" } }
   },
   "exportBackupTitle": "Export backup",
-  "exportBackupHelp": "Hosts, known hosts and settings are exported. Saved passwords are never exported.",
+  "exportBackupHelp": "Anyone with this file can read host details, startup commands, fingerprints and settings. Saved login passwords are excluded.",
   "includePrivateKeys": "Include private keys",
-  "includePrivateKeysSubtitle": "Encrypted with a passphrase you choose",
+  "includePrivateKeysSubtitle": "Your backup passphrase encrypts only the keys and their saved passphrases.",
   "backupPassphraseMin": "Backup passphrase (min 8 characters)",
   "repeatPassphrase": "Repeat passphrase",
   "passphraseWarning": "Anyone with this passphrase can use your keys. It cannot be recovered.",
@@ -258,6 +262,7 @@
   "startupCommandsHelp": "Sent after login, one per line",
   "colorScheme": "Color scheme",
   "useGlobalDefault": "Use global default",
+  "accentColor": "Accent color",
   "tagColor": "Tag color",
   "advanced": "Advanced",
   "keepalive": "Keepalive (s, 0=off)",
@@ -381,10 +386,7 @@
   "@savedTo": {
     "placeholders": { "path": { "type": "String" } }
   },
-  "largeFileWarning": "Large file ({size}): loading it into memory to save",
-  "@largeFileWarning": {
-    "placeholders": { "size": { "type": "String" } }
-  },
+  "incompleteTransfer": "The transfer stopped before all the data arrived.",
   "savedFile": "Saved {name}",
   "@savedFile": {
     "placeholders": { "name": { "type": "String" } }
@@ -452,6 +454,7 @@
   "closeSftp": "Close SFTP",
   "home": "Home",
   "goToPath": "Go to path",
+  "emptyFolder": "This folder is empty",
   "showHiddenFiles": "Show hidden files",
   "sortByName": "Sort by name",
   "sortBySize": "Sort by size",
@@ -487,5 +490,171 @@
   "newPassword": "New password",
   "confirmNewPassword": "Confirm new password",
   "change": "Change",
-  "confirmItIsYou": "Confirm it is you"
+  "confirmItIsYou": "Confirm it is you",
+  "chooseHost": "Choose a host from the results.",
+  "saveAndConnect": "Save & connect",
+  "saveHost": "Save host",
+  "invalidHost": "Enter a hostname or IP address.",
+  "invalidUsername": "Check the username.",
+  "applyAddress": "Use {address}",
+  "@applyAddress": {
+    "placeholders": { "address": { "type": "String" } }
+  },
+  "passwordWillReset": "Changing the server or username removes the saved password.",
+  "passwordRemoved": "The saved password will be removed when you save.",
+  "undo": "Undo",
+  "resumeSession": "Resume session",
+  "sessions": "Sessions",
+  "connected": "Connected",
+  "connecting": "Connecting…",
+  "disconnected": "Disconnected",
+  "connectionFailed": "Connection failed",
+  "disconnectAll": "Disconnect all",
+  "disconnectAllConfirm": "Close every tab, including local shells and file transfers?",
+  "newConnection": "Open new terminal",
+  "copyAddress": "Copy address",
+  "hostActions": "Actions for {name}",
+  "@hostActions": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "recentUse": "Last used {date}",
+  "@recentUse": {
+    "placeholders": { "date": { "type": "String" } }
+  },
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "onDevice": "On this device",
+  "searchHosts": "Search hosts",
+  "searchFiles": "Search this folder",
+  "noFileMatches": "No matching files or folders",
+  "findInTerminal": "Find in terminal",
+  "previousMatch": "Previous match",
+  "nextMatch": "Next match",
+  "noMatches": "No matches",
+  "closeSearch": "Close search",
+  "restart": "Restart",
+  "clipboardEmpty": "The clipboard has no text.",
+  "sessionChanged": "The active session changed. Paste again in the intended tab.",
+  "passwordForHost": "Password for {address}",
+  "@passwordForHost": {
+    "placeholders": { "address": { "type": "String" } }
+  },
+  "passphraseForKey": "Passphrase for “{name}”",
+  "@passphraseForKey": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "wrongKeyPassphrase": "Incorrect passphrase. Try again.",
+  "authenticationRetry": "Authentication failed. Try again.",
+  "addressSaved": "Quick connect saves this address to Hosts.",
+  "newSession": "New session",
+  "openSession": "Open session",
+  "terminalSearchHint": "Find text",
+  "remoteChanged": "The file changed on the server. Reopen it before saving. Your draft is still here.",
+  "uploadConflict": "The destination changed. Refresh the folder and try again.",
+  "cannotReplaceType": "Choose a different filename. This path is a folder or link.",
+  "invalidFilename": "Invalid filename",
+  "transfers": "Transfers",
+  "transferComplete": "Transfer complete",
+  "transferInProgress": "A transfer is still running. Closing this tab will interrupt it.",
+  "transferBusy": "An upload is already running.",
+  "folderActions": "Folder options",
+  "dismiss": "Dismiss",
+  "fileOpenFailed": "Couldn’t open the selected file.",
+  "copyDraft": "Copy draft",
+  "draftCopied": "Draft copied",
+  "unsupportedBackup": "Choose a valid Nabby backup.",
+  "finalizeDownloadError": "Couldn’t save the download. Check the location and available space.",
+  "fileSizeLimit": "This file is too large. The limit is {size}.",
+  "@fileSizeLimit": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "newFolderHint": "Folder name",
+  "refresh": "Refresh",
+  "preferencesError": "Couldn’t save this setting. Try again.",
+  "reviewImport": "Review import",
+  "reviewRestore": "Review backup",
+  "reviewHint": "Only use files from a source you trust.",
+  "importNewHosts": "New hosts ({count})",
+  "@importNewHosts": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "importUpdates": "Update saved hosts ({count})",
+  "@importUpdates": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "importKeys": "New private keys ({count})",
+  "@importKeys": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "includeCommands": "Include startup commands and port forwards ({count})",
+  "@includeCommands": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "commandsWarning": "These run automatically when you connect.",
+  "importKnown": "Trust new server fingerprints ({count})",
+  "@importKnown": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "replaceKnown": "Replace changed fingerprints ({count})",
+  "@replaceKnown": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "fingerprintWarning": "Verify these fingerprints with the server owner first.",
+  "importPreferences": "Apply the saved settings",
+  "preferencesRestored": "Settings restored",
+  "importedFingerprints": "Server fingerprints saved ({count})",
+  "@importedFingerprints": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "importJumpMissing": "Missing jump hosts ({count}). These connections will be direct.",
+  "@importJumpMissing": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "importUnavailable": "Can’t read this file. Check the format and try again.",
+  "importWriteFailed": "Couldn’t finish saving. Check the imported items before retrying.",
+  "exportUnavailable": "Couldn’t create the backup. Check device storage and access to your keys.",
+  "fileSizeLimit": "Choose a file smaller than {count} MB.",
+  "@fileSizeLimit": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "preparingBackup": "Preparing backup…",
+  "readingFile": "Reading file…",
+  "importingData": "Saving imported data…",
+  "keyProcessing": "Processing key…",
+  "credentialNotSaved": "Couldn’t remember this credential on your device.",
+  "publicKeyLabel": "Public key",
+  "keyCreationFailed": "Couldn’t generate or save the key. Check your device storage and try again.",
+  "keyActionFailed": "Couldn’t complete this key action. Try again.",
+  "allowPasteKey": "Paste your OpenSSH or PEM private key.",
+  "hostSaveFailed": "Couldn’t save this host. Check device storage and try again.",
+  "changeSearch": "Try another name or clear the filters.",
+  "hostPasswordFailed": "Host saved. The password change couldn’t be saved.",
+  "hostActionFailed": "Couldn’t update this host. Please try again.",
+  "hostKeySaveFailed": "Couldn’t save this fingerprint. Verify it again next time.",
+  "backupPassphraseMismatch": "Passphrases don’t match.",
+  "backupPassphraseShort": "Use at least 8 characters.",
+  "updateBusy": "An update check or download is in progress.",
+  "updatesViaPlay": "Updates are available through Google Play.",
+  "updateCheckFailed": "Couldn’t check for updates. Try again later.",
+  "updateLatest": "You have the latest version.",
+  "updateAvailable": "Update available",
+  "updateReady": "Update ready",
+  "updateReview": "Review",
+  "updateDownload": "Download",
+  "updateInBackground": "Download the update in the background? You can keep using Nabby until you choose to restart.",
+  "updateRestart": "Restart Nabby to install the update?",
+  "updateRestartWithTabs": "Restarting closes all tabs and stops file transfers. Save your work before installing the update.",
+  "updateFailed": "Couldn’t install the update. Try again from Google Play.",
+  "updateOnPlay": "An update is available on Google Play.",
+  "cancelTransfer": "Cancel transfer of {name}",
+  "@cancelTransfer": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "cancellingTransfer": "Cancelling…",
+  "transferCancelled": "Transfer cancelled",
+  "finishingTransfer": "Finishing…",
+  "transferSpeed": "{size}/s",
+  "@transferSpeed": {
+    "placeholders": { "size": { "type": "String" } }
+  }
 }

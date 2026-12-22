@@ -148,8 +148,9 @@ profiles:
     expect(manager.sessions.length, 1);
     expect(second.path, '/var/log');
 
-    store.rememberSftpPath(profile.id, '/srv/app');
-    expect(store.sftpPathFor(profile.id), '/srv/app');
+    await store.saveProfile(profile);
+    await store.rememberSftpPath(profile, '/srv/app');
+    expect(store.sftpPathFor(profile), '/srv/app');
 
     await manager.closeSession(first);
     expect(manager.sessions, isEmpty);

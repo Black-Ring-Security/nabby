@@ -5,10 +5,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm/xterm.dart';
 
 import 'color_schemes.dart';
+import 'sftp_files.dart';
 
 /// Global app settings, mirroring the relevant parts of Tabby's terminal config.
 class AppSettings extends ChangeNotifier {
-  AppSettings(this._prefs) {
+  AppSettings(this._prefs, {this.onSaveError}) {
     final raw = _prefs.getString(_key);
     if (raw != null) {
       try {
@@ -22,6 +23,10 @@ class AppSettings extends ChangeNotifier {
 
   static const _key = 'settings';
   final SharedPreferences _prefs;
+  final VoidCallback? onSaveError;
+  int _revision = 0;
+  Future<void> _writes = Future.value();
+  Map<String, dynamic>? _lastSaved;
 
   ThemeMode themeMode = ThemeMode.dark;
   String colorScheme = 'Tabby Default';
@@ -35,16 +40,18 @@ class AppSettings extends ChangeNotifier {
   bool warnOnMultilinePaste = true;
   bool backgroundService = true;
   bool confirmClose = true;
+  bool showHiddenFiles = false;
+  FileSort fileSort = FileSort.name;
   int accentColor = 0xFF4E9AF1;
 
   /// 'system' follows the device language; otherwise an ISO language code.
   String locale = 'system';
 
   TerminalCursorType get cursorType => switch (cursor) {
-        'underline' => TerminalCursorType.underline,
-        'bar' => TerminalCursorType.verticalBar,
-        _ => TerminalCursorType.block,
-      };
+    'underline' => TerminalCursorType.underline,
+    'bar' => TerminalCursorType.verticalBar,
+    _ => TerminalCursorType.block,
+  };
 
   double? _number(dynamic v) {
     final n = v is num
@@ -58,10 +65,13 @@ class AppSettings extends ChangeNotifier {
   void _apply(Map<String, dynamic> j) {
     // Parse and validate everything first, then assign, so a bad field cannot
     // leave the object half-updated.
-    final theme = ThemeMode.values.firstWhere((m) => m.name == j['themeMode'],
-        orElse: () => themeMode);
+    final theme = ThemeMode.values.firstWhere(
+      (m) => m.name == j['themeMode'],
+      orElse: () => themeMode,
+    );
     final schemeName = j['colorScheme'];
-    final scheme = schemeName is String &&
+    final scheme =
+        schemeName is String &&
             schemeName.isNotEmpty &&
             (ColorSchemes.all.isEmpty ||
                 ColorSchemes.all.any((s) => s.name == schemeName))
@@ -76,7 +86,9 @@ class AppSettings extends ChangeNotifier {
     themeMode = theme;
     colorScheme = scheme;
     if (size != null) fontSize = size.clamp(6, 32).toDouble();
-    if (font is String && font.isNotEmpty) fontFamily = font;
+    if (font is String && const {'SourceCodePro', 'monospace'}.contains(font)) {
+      fontFamily = font;
+    }
     if (cursorName is String &&
         const {'block', 'underline', 'bar'}.contains(cursorName)) {
       cursor = cursorName;
@@ -89,42 +101,74 @@ class AppSettings extends ChangeNotifier {
         _boolean(j['warnOnMultilinePaste']) ?? warnOnMultilinePaste;
     backgroundService = _boolean(j['backgroundService']) ?? backgroundService;
     confirmClose = _boolean(j['confirmClose']) ?? confirmClose;
+    showHiddenFiles = _boolean(j['showHiddenFiles']) ?? showHiddenFiles;
+    fileSort = FileSort.values.firstWhere(
+      (v) => v.name == j['fileSort'],
+      orElse: () => fileSort,
+    );
     if (accent != null) {
       final n = accent.round();
-      if (n >= 0 && n <= 0xFFFFFFFF) accentColor = n;
+      if (n >= 0 && n <= 0xFFFFFFFF) accentColor = n | 0xFF000000;
     }
     final loc = j['locale'];
-    if (loc is String && loc.isNotEmpty) locale = loc;
+    if (loc is String && const {'system', 'en', 'ar'}.contains(loc)) {
+      locale = loc;
+    }
   }
 
   Map<String, dynamic> toJson() => {
-        'themeMode': themeMode.name,
-        'colorScheme': colorScheme,
-        'fontSize': fontSize,
-        'fontFamily': fontFamily,
-        'cursor': cursor,
-        'scrollback': scrollback,
-        'keepScreenOn': keepScreenOn,
-        'showExtraKeys': showExtraKeys,
-        'vibrateOnBell': vibrateOnBell,
-        'warnOnMultilinePaste': warnOnMultilinePaste,
-        'backgroundService': backgroundService,
-        'confirmClose': confirmClose,
-        'accentColor': accentColor,
-        'locale': locale,
-      };
+    'themeMode': themeMode.name,
+    'colorScheme': colorScheme,
+    'fontSize': fontSize,
+    'fontFamily': fontFamily,
+    'cursor': cursor,
+    'scrollback': scrollback,
+    'keepScreenOn': keepScreenOn,
+    'showExtraKeys': showExtraKeys,
+    'vibrateOnBell': vibrateOnBell,
+    'warnOnMultilinePaste': warnOnMultilinePaste,
+    'backgroundService': backgroundService,
+    'confirmClose': confirmClose,
+    'showHiddenFiles': showHiddenFiles,
+    'fileSort': fileSort.name,
+    'accentColor': accentColor,
+    'locale': locale,
+  };
 
   /// Applies settings from a backup file and persists them.
-  Future<void> applyBackup(Map<String, dynamic> j) async {
-    _apply(j);
-    notifyListeners();
-    await _prefs.setString(_key, jsonEncode(toJson()));
-  }
+  Future<void> applyBackup(Map<String, dynamic> j) =>
+      _save(() => _apply(j), reportFailure: true);
 
-  Future<void> update(void Function(AppSettings s) change) async {
-    change(this);
+  Future<void> update(void Function(AppSettings s) change) =>
+      _save(() => change(this));
+
+  Future<void> _save(VoidCallback change, {bool reportFailure = false}) async {
+    _lastSaved ??= toJson();
+    final revision = ++_revision;
+    change();
+    final snapshot = toJson();
+    // Keep controls responsive, but write complete snapshots in order. When
+    // several quick changes fail, the previous UI state may itself be unsaved.
+    final operation = _writes.then((_) async {
+      try {
+        if (!await _prefs.setString(_key, jsonEncode(snapshot))) {
+          throw StateError('Settings write refused');
+        }
+        _lastSaved = snapshot;
+      } catch (_) {
+        if (revision == _revision) {
+          _apply(_lastSaved!);
+          notifyListeners();
+          try {
+            await _prefs.reload();
+          } catch (_) {}
+          if (!reportFailure) onSaveError?.call();
+        }
+        if (reportFailure) rethrow;
+      }
+    });
+    _writes = operation.catchError((Object _) {});
     notifyListeners();
-    final ok = await _prefs.setString(_key, jsonEncode(toJson()));
-    if (!ok) debugPrint('Failed to persist settings');
+    return operation;
   }
 }

@@ -18,17 +18,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ok => 'OK';
 
   @override
-  String get homeSearchHint => 'Search hosts or quick connect user@host:port';
+  String get homeSearchHint => 'Search hosts or enter user@host';
 
   @override
   String get newHost => 'New host';
 
   @override
-  String get noHosts => 'No hosts yet';
+  String get noHosts => 'Save your first host';
 
   @override
   String get noHostsHelp =>
-      'Add a host, type user@host above to quick connect, open Local Terminal / Linux env, or import Tabby from Settings.';
+      'Add an SSH connection to open a terminal or browse files with SFTP.';
+
+  @override
+  String get androidShell => 'Android shell';
+
+  @override
+  String get ubuntuLabel => 'Ubuntu';
+
+  @override
+  String get noFavorites => 'Star a host to find it here.';
+
+  @override
+  String get noRecent => 'Hosts you connect to will appear here.';
 
   @override
   String get favorites => 'Favorites';
@@ -100,7 +112,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appLockSubtitle =>
-      'Require fingerprint, face or device PIN when opening Nabby';
+      'Unlock with biometrics or your device PIN. Blocks screenshots and hides recent app previews.';
 
   @override
   String get appLockUnsupported =>
@@ -461,14 +473,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exportBackupHelp =>
-      'Hosts, known hosts and settings are exported. Saved passwords are never exported.';
+      'Anyone with this file can read host details, startup commands, fingerprints and settings. Saved login passwords are excluded.';
 
   @override
   String get includePrivateKeys => 'Include private keys';
 
   @override
   String get includePrivateKeysSubtitle =>
-      'Encrypted with a passphrase you choose';
+      'Your backup passphrase encrypts only the keys and their saved passphrases.';
 
   @override
   String get backupPassphraseMin => 'Backup passphrase (min 8 characters)';
@@ -643,6 +655,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get useGlobalDefault => 'Use global default';
+
+  @override
+  String get accentColor => 'Accent color';
 
   @override
   String get tagColor => 'Tag color';
@@ -932,9 +947,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String largeFileWarning(String size) {
-    return 'Large file ($size): loading it into memory to save';
-  }
+  String get incompleteTransfer =>
+      'The transfer stopped before all the data arrived.';
 
   @override
   String savedFile(String name) {
@@ -1061,6 +1075,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get goToPath => 'Go to path';
 
   @override
+  String get emptyFolder => 'This folder is empty';
+
+  @override
   String get showHiddenFiles => 'Show hidden files';
 
   @override
@@ -1147,4 +1164,400 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get confirmItIsYou => 'Confirm it is you';
+
+  @override
+  String get chooseHost => 'Choose a host from the results.';
+
+  @override
+  String get saveAndConnect => 'Save & connect';
+
+  @override
+  String get saveHost => 'Save host';
+
+  @override
+  String get invalidHost => 'Enter a hostname or IP address.';
+
+  @override
+  String get invalidUsername => 'Check the username.';
+
+  @override
+  String applyAddress(String address) {
+    return 'Use $address';
+  }
+
+  @override
+  String get passwordWillReset =>
+      'Changing the server or username removes the saved password.';
+
+  @override
+  String get passwordRemoved =>
+      'The saved password will be removed when you save.';
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String get resumeSession => 'Resume session';
+
+  @override
+  String get sessions => 'Sessions';
+
+  @override
+  String get connected => 'Connected';
+
+  @override
+  String get connecting => 'Connecting…';
+
+  @override
+  String get disconnected => 'Disconnected';
+
+  @override
+  String get connectionFailed => 'Connection failed';
+
+  @override
+  String get disconnectAll => 'Disconnect all';
+
+  @override
+  String get disconnectAllConfirm =>
+      'Close every tab, including local shells and file transfers?';
+
+  @override
+  String get newConnection => 'Open new terminal';
+
+  @override
+  String get copyAddress => 'Copy address';
+
+  @override
+  String hostActions(String name) {
+    return 'Actions for $name';
+  }
+
+  @override
+  String recentUse(String date) {
+    return 'Last used $date';
+  }
+
+  @override
+  String get today => 'Today';
+
+  @override
+  String get yesterday => 'Yesterday';
+
+  @override
+  String get onDevice => 'On this device';
+
+  @override
+  String get searchHosts => 'Search hosts';
+
+  @override
+  String get searchFiles => 'Search this folder';
+
+  @override
+  String get noFileMatches => 'No matching files or folders';
+
+  @override
+  String get findInTerminal => 'Find in terminal';
+
+  @override
+  String get previousMatch => 'Previous match';
+
+  @override
+  String get nextMatch => 'Next match';
+
+  @override
+  String get noMatches => 'No matches';
+
+  @override
+  String get closeSearch => 'Close search';
+
+  @override
+  String get restart => 'Restart';
+
+  @override
+  String get clipboardEmpty => 'The clipboard has no text.';
+
+  @override
+  String get sessionChanged =>
+      'The active session changed. Paste again in the intended tab.';
+
+  @override
+  String passwordForHost(String address) {
+    return 'Password for $address';
+  }
+
+  @override
+  String passphraseForKey(String name) {
+    return 'Passphrase for “$name”';
+  }
+
+  @override
+  String get wrongKeyPassphrase => 'Incorrect passphrase. Try again.';
+
+  @override
+  String get authenticationRetry => 'Authentication failed. Try again.';
+
+  @override
+  String get addressSaved => 'Quick connect saves this address to Hosts.';
+
+  @override
+  String get newSession => 'New session';
+
+  @override
+  String get openSession => 'Open session';
+
+  @override
+  String get terminalSearchHint => 'Find text';
+
+  @override
+  String get remoteChanged =>
+      'The file changed on the server. Reopen it before saving. Your draft is still here.';
+
+  @override
+  String get uploadConflict =>
+      'The destination changed. Refresh the folder and try again.';
+
+  @override
+  String get cannotReplaceType =>
+      'Choose a different filename. This path is a folder or link.';
+
+  @override
+  String get invalidFilename => 'Invalid filename';
+
+  @override
+  String get transfers => 'Transfers';
+
+  @override
+  String get transferComplete => 'Transfer complete';
+
+  @override
+  String get transferInProgress =>
+      'A transfer is still running. Closing this tab will interrupt it.';
+
+  @override
+  String get transferBusy => 'An upload is already running.';
+
+  @override
+  String get folderActions => 'Folder options';
+
+  @override
+  String get dismiss => 'Dismiss';
+
+  @override
+  String get fileOpenFailed => 'Couldn’t open the selected file.';
+
+  @override
+  String get copyDraft => 'Copy draft';
+
+  @override
+  String get draftCopied => 'Draft copied';
+
+  @override
+  String get unsupportedBackup => 'Choose a valid Nabby backup.';
+
+  @override
+  String get finalizeDownloadError =>
+      'Couldn’t save the download. Check the location and available space.';
+
+  @override
+  String fileSizeLimit(int count) {
+    return 'Choose a file smaller than $count MB.';
+  }
+
+  @override
+  String get newFolderHint => 'Folder name';
+
+  @override
+  String get refresh => 'Refresh';
+
+  @override
+  String get preferencesError => 'Couldn’t save this setting. Try again.';
+
+  @override
+  String get reviewImport => 'Review import';
+
+  @override
+  String get reviewRestore => 'Review backup';
+
+  @override
+  String get reviewHint => 'Only use files from a source you trust.';
+
+  @override
+  String importNewHosts(int count) {
+    return 'New hosts ($count)';
+  }
+
+  @override
+  String importUpdates(int count) {
+    return 'Update saved hosts ($count)';
+  }
+
+  @override
+  String importKeys(int count) {
+    return 'New private keys ($count)';
+  }
+
+  @override
+  String includeCommands(int count) {
+    return 'Include startup commands and port forwards ($count)';
+  }
+
+  @override
+  String get commandsWarning => 'These run automatically when you connect.';
+
+  @override
+  String importKnown(int count) {
+    return 'Trust new server fingerprints ($count)';
+  }
+
+  @override
+  String replaceKnown(int count) {
+    return 'Replace changed fingerprints ($count)';
+  }
+
+  @override
+  String get fingerprintWarning =>
+      'Verify these fingerprints with the server owner first.';
+
+  @override
+  String get importPreferences => 'Apply the saved settings';
+
+  @override
+  String get preferencesRestored => 'Settings restored';
+
+  @override
+  String importedFingerprints(int count) {
+    return 'Server fingerprints saved ($count)';
+  }
+
+  @override
+  String importJumpMissing(int count) {
+    return 'Missing jump hosts ($count). These connections will be direct.';
+  }
+
+  @override
+  String get importUnavailable =>
+      'Can’t read this file. Check the format and try again.';
+
+  @override
+  String get importWriteFailed =>
+      'Couldn’t finish saving. Check the imported items before retrying.';
+
+  @override
+  String get exportUnavailable =>
+      'Couldn’t create the backup. Check device storage and access to your keys.';
+
+  @override
+  String get preparingBackup => 'Preparing backup…';
+
+  @override
+  String get readingFile => 'Reading file…';
+
+  @override
+  String get importingData => 'Saving imported data…';
+
+  @override
+  String get keyProcessing => 'Processing key…';
+
+  @override
+  String get credentialNotSaved =>
+      'Couldn’t remember this credential on your device.';
+
+  @override
+  String get publicKeyLabel => 'Public key';
+
+  @override
+  String get keyCreationFailed =>
+      'Couldn’t generate or save the key. Check your device storage and try again.';
+
+  @override
+  String get keyActionFailed => 'Couldn’t complete this key action. Try again.';
+
+  @override
+  String get allowPasteKey => 'Paste your OpenSSH or PEM private key.';
+
+  @override
+  String get hostSaveFailed =>
+      'Couldn’t save this host. Check device storage and try again.';
+
+  @override
+  String get changeSearch => 'Try another name or clear the filters.';
+
+  @override
+  String get hostPasswordFailed =>
+      'Host saved. The password change couldn’t be saved.';
+
+  @override
+  String get hostActionFailed => 'Couldn’t update this host. Please try again.';
+
+  @override
+  String get hostKeySaveFailed =>
+      'Couldn’t save this fingerprint. Verify it again next time.';
+
+  @override
+  String get backupPassphraseMismatch => 'Passphrases don’t match.';
+
+  @override
+  String get backupPassphraseShort => 'Use at least 8 characters.';
+
+  @override
+  String get updateBusy => 'An update check or download is in progress.';
+
+  @override
+  String get updatesViaPlay => 'Updates are available through Google Play.';
+
+  @override
+  String get updateCheckFailed =>
+      'Couldn’t check for updates. Try again later.';
+
+  @override
+  String get updateLatest => 'You have the latest version.';
+
+  @override
+  String get updateAvailable => 'Update available';
+
+  @override
+  String get updateReady => 'Update ready';
+
+  @override
+  String get updateReview => 'Review';
+
+  @override
+  String get updateDownload => 'Download';
+
+  @override
+  String get updateInBackground =>
+      'Download the update in the background? You can keep using Nabby until you choose to restart.';
+
+  @override
+  String get updateRestart => 'Restart Nabby to install the update?';
+
+  @override
+  String get updateRestartWithTabs =>
+      'Restarting closes all tabs and stops file transfers. Save your work before installing the update.';
+
+  @override
+  String get updateFailed =>
+      'Couldn’t install the update. Try again from Google Play.';
+
+  @override
+  String get updateOnPlay => 'An update is available on Google Play.';
+
+  @override
+  String cancelTransfer(String name) {
+    return 'Cancel transfer of $name';
+  }
+
+  @override
+  String get cancellingTransfer => 'Cancelling…';
+
+  @override
+  String get transferCancelled => 'Transfer cancelled';
+
+  @override
+  String get finishingTransfer => 'Finishing…';
+
+  @override
+  String transferSpeed(String size) {
+    return '$size/s';
+  }
 }

@@ -9,49 +9,15 @@ import 'package:nabby/services/store.dart';
 import 'package:nabby/ui/terminal_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:xterm/xterm.dart';
 
-class FakeTerminalSession extends InteractiveTerminalSession {
-  FakeTerminalSession(super.profile, this._title) {
-    wireTerminal(vibrateOnBell: false);
-  }
-
-  final String _title;
-
-  @override
-  String get title => _title;
-
-  @override
-  final Terminal terminal = Terminal();
-
-  @override
-  late final TerminalController controller = TerminalController();
-
-  @override
-  final List<String> activeForwards = [];
-
-  @override
-  bool get isLocal => true;
-
-  @override
-  Future<void> connect() async {}
-
-  @override
-  Future<void> close() async {}
-}
-
-class FakeTab extends SessionTab {
-  FakeTab(super.profile, this.title);
-
-  @override
-  final String title;
-}
+import 'support/terminal.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('tapping a tab switches the IndexedStack content and back',
-      (tester) async {
+  testWidgets('tapping a tab switches the IndexedStack content and back', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await ColorSchemes.load();
@@ -95,6 +61,18 @@ void main() {
     await tester.pump();
     expect(manager.activeIndex, 0);
     expect(stack().index, 0);
+    // Newly opened tabs can be far outside the list's layout cache.
+    for (var i = 0; i < 12; i++) {
+      manager.sessions.add(FakeTab(profile, 'tab $i'));
+    }
+    manager.activate(manager.sessions.length - 1);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('tab 11').hitTestable(), findsOneWidget);
+    manager.activate(0);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('first').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

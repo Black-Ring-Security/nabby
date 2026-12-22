@@ -1,0 +1,6 @@
+• Search saved hosts, resume open sessions and start new tabs from one place.
+• Find text in terminal history and review multi-line pastes.
+• Search SFTP folders, cancel a transfer and keep editing if a file changes remotely.
+• Preview imports and choose which hosts, commands and fingerprints to restore.
+• Inspect key fingerprints and preview terminal colors as you adjust the font.
+• Improved Arabic layouts, app lock and background notifications.

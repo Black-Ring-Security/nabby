@@ -2,7 +2,17 @@
 
 ## Unreleased
 
-New features:
+### Workspace and daily use
+
+- Search saved connections, paste an SSH address, or resume a terminal from the hosts screen. The new tab sheet also opens SFTP and local sessions.
+- Search terminal history with Ctrl+Shift+F, step through matches and review pastes that include a return.
+- Navigate SFTP folders, filter and sort files, and cancel one transfer at a time. Save conflicts preserve the local draft.
+- Review hosts, forwarded ports, startup commands and fingerprints before importing a backup or Tabby configuration.
+- View public key fingerprints and preview the font, cursor and terminal colors together.
+- Background notifications follow the selected language. App lock hides host names in disconnect alerts.
+- Debug-signed release previews have a separate application ID. CI runs the disposable OpenSSH tests and checks both localized release notes.
+
+### Other changes
 
 - App lock: optional fingerprint / face / device PIN lock (Settings -> Security); the app is covered while sessions keep running
 - Languages: localized UI (flutter gen-l10n) with English and Arabic, a System / English / Arabic setting and RTL support
@@ -10,14 +20,14 @@ New features:
 - Known hosts are stored per host-key type (rsa-sha2-* normalized to ssh-rsa), with conflict handling on restore
 - Downloads stream into Download/Nabby on Android 10+ instead of asking every time
 
-Full defect sweep across the app (10 parallel code reviews) with fixes:
+### Reliability
 
 - Terminal: focus/IME follows the active tab, no double pop when closing the last tab, selection mode for copying without the keyboard, latch/paste/pinch fixes, cancellable key repeat
 - Sessions: serialized connect/teardown with generation guards - no more leaked clients or teardown of a fresh reconnect
 - SSH: host-key prompt fixes, socket cleanup on failure, auth timeout, re-prompt after a stale saved password, password-change support, clear errors for missing jump hosts
 - SFTP: actions can no longer hit the wrong file, binary-safe editor with atomic saves, unique temp files, streamed saves to Download/Nabby, upload overwrite confirmation, dropped-connection detection
 - Local Linux env: serialized install/uninstall, atomic rootfs swap, absolute symlinks, guest env sanitizing, off-main-thread hashing/extraction, .deb traversal and memory hardening
-- Storage: corrupt JSON no longer bricks startup, schema v2, serialized durable writes, Android auto-backup disabled, RSA public key export fixed
+- Recover from malformed preferences at startup, report failed writes, and keep stored hosts, fingerprints and keys consistent. Android auto-backup is disabled.
 - Hosts: quick connect respects saved hosts, guarded navigation, key/jump-host validation, password field semantics
 - Android: reliable keepalive foreground service, notification permission flow, wake-lock lifetime, pre-Q download retry, symlink-safe chmod
 - Backup: restore applies settings, merges profiles, clears dangling key ids, reports host-key conflicts

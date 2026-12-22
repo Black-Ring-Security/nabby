@@ -1,4 +1,4 @@
-// End-to-end test against a real sshd. Run with:
+// Run tool/test_ssh.sh for a disposable loopback-only sshd, or supply:
 //   NABBY_TEST_DIR=<dir with user_key, user_rsa> NABBY_TEST_HOSTKEY="ssh-ed25519 SHA256:..." \
 //   flutter test test/ssh_integration_test.dart
 import 'dart:async';
@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nabby/models/profile.dart';
 import 'package:nabby/services/keys.dart';
 import 'package:nabby/services/session.dart';
+import 'package:nabby/services/sftp_files.dart';
+import 'package:nabby/services/sftp_transfer.dart';
 import 'package:nabby/services/settings.dart';
 import 'package:nabby/services/ssh_connector.dart';
 import 'package:nabby/services/store.dart';
@@ -82,6 +84,16 @@ void main() {
     fail('Timed out waiting for "$needle". Screen:\n${s.terminal.buffer.getText()}');
   }
 
+  final fingerprint = Platform.environment['NABBY_TEST_FINGERPRINT'];
+  if (fingerprint != null) {
+    test('key details match the OpenSSH fingerprint even after renaming', () async {
+      final publicLine = await File('$dir/user_key.pub').readAsString();
+      expect(KeyTools.fingerprint(publicLine), fingerprint);
+      expect(KeyTools.fingerprint('${KeyTools.publicIdentity(publicLine)} new comment'),
+          fingerprint);
+    });
+  }
+
   test('terminal session with ed25519 key, startup command and resize', () async {
     final p = await profileWithKey('user_key');
     p.startupCommand = 'echo startup-\$((40+2))';
@@ -114,8 +126,12 @@ void main() {
 
   test('changed host key is rejected', () async {
     final p = await profileWithKey('user_key');
-    store.setKnownHost('127.0.0.1:2222', 'ssh-ed25519', 'SHA256:bogus');
-    await expectLater(SshConnector(store).connect(p), throwsA(anything));
+    await store.setKnownHost('127.0.0.1:2222', 'ssh-ed25519', 'SHA256:bogus');
+    await expectLater(SshConnector(store).connect(p), throwsA(
+      anyOf(isA<SSHHostkeyError>(),
+          isA<SSHAuthAbortError>().having((e) => e.reason, 'reason', isA<SSHHostkeyError>())),
+    ));
+    expect(store.knownHostFor('127.0.0.1:2222', 'ssh-ed25519'), 'SHA256:bogus');
   });
 
   test('jump host chain', () async {
@@ -148,6 +164,116 @@ void main() {
     expect(utf8.decode(banner), startsWith('SSH-2.0'));
     sock.destroy();
     await s.close();
+  });
+
+  test('edits and uploads preserve the destination on failure or conflict', () async {
+    final profile = await profileWithKey('user_key');
+    final clients = await SshConnector(store).connect(profile);
+    final sftp = await clients.last.sftp();
+    final dir = '${await sftp.absolute('.')}/.nabby-writes-${DateTime.now().microsecondsSinceEpoch}';
+    final path = '$dir/app.sh';
+    await sftp.mkdir(dir);
+    addTearDown(() async {
+      try {
+        for (final item in await sftp.listdir(dir)) {
+          if (isChildName(item.filename)) await sftp.remove('$dir/${item.filename}');
+        }
+        await sftp.rmdir(dir);
+      } finally {
+        sftp.close();
+        await clients.last.close();
+      }
+    });
+    final original = utf8.encode('release 1');
+    await writeRemoteFile(sftp, path, Stream.value(original),
+        length: original.length, original: null);
+    await sftp.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(int.parse('750', radix: 8))));
+    final before = await sftp.stat(path);
+
+    Future<List<int>> read() async {
+      final file = await sftp.open(path);
+      try {
+        return await file.readBytes();
+      } finally {
+        await file.close();
+      }
+    }
+    await expectLater(writeRemoteFile(sftp, path, Stream.value(utf8.encode('cut')),
+        length: 100, original: before), throwsA(isA<SftpError>()));
+    expect(await read(), original);
+    await expectLater(writeRemoteFile(sftp, path, Stream.error(StateError('interrupted')),
+        length: 100, original: before), throwsA(anything));
+    expect(await read(), original);
+    final next = utf8.encode('release 2');
+    await expectLater(writeRemoteFile(sftp, path, Stream.value(next),
+        length: next.length, original: before, originalBytes: utf8.encode('release 0')),
+        throwsA(isA<RemoteFileChanged>()));
+    expect(await read(), original);
+    await expectLater(writeRemoteFile(sftp, path, Stream.value(next),
+        length: next.length, original: null), throwsA(isA<RemoteFileChanged>()));
+    expect(await read(), original);
+    await writeRemoteFile(sftp, path, Stream.value(next),
+        length: next.length, original: before, originalBytes: original);
+    expect(await read(), next);
+    expect((await sftp.stat(path)).mode!.value & 0x1ff, int.parse('750', radix: 8));
+    expect((await sftp.listdir(dir)).where((f) => isChildName(f.filename))
+        .map((e) => e.filename), ['app.sh']);
+  });
+
+  test('SFTP cancellation preserves the original and the channel', () async {
+    final p = await profileWithKey('user_key');
+    final clients = await SshConnector(store).connect(p);
+    final sftp = await clients.last.sftp();
+    final folder = '${await sftp.absolute('.')}/.nabby-transfer-${DateTime.now().microsecondsSinceEpoch}';
+    await sftp.mkdir(folder);
+    addTearDown(() async {
+      try {
+        for (final item in await sftp.listdir(folder)) {
+          if (isChildName(item.filename)) await sftp.remove('$folder/${item.filename}');
+        }
+        await sftp.rmdir(folder);
+      } finally {
+        sftp.close();
+        await clients.last.close();
+      }
+    });
+    final path = '$folder/file.bin';
+    final payload = Uint8List(384 * 1024)..fillRange(0, 32, 8);
+    await writeRemoteFile(sftp, path, Stream.value(payload),
+        length: payload.length, original: null);
+    final upload = Transfer('file.bin', true, 2 * 1024 * 1024);
+    upload.addListener(() {
+      if (upload.done > 0) upload.cancel();
+    });
+    await expectLater(
+      writeRemoteFile(sftp, path, Stream.value(Uint8List(upload.total!)),
+          length: upload.total, original: await sftp.stat(path), transfer: upload),
+      throwsA(isA<TransferCancelled>()),
+    );
+    expect(upload.done, greaterThan(0));
+    expect((await sftp.listdir(folder)).where((e) => isChildName(e.filename))
+        .map((e) => e.filename), ['file.bin']);
+
+    final download = Transfer('file.bin', false, payload.length);
+    download.addListener(() {
+      if (download.done > 0) download.cancel();
+    });
+    final partial = await sftp.open(path);
+    final destination = _Collect();
+    try {
+      await expectLater(partial.downloadTo(destination, onProgress: download.update,
+          closeDestination: true, chunkSize: 8192), throwsA(isA<TransferCancelled>()));
+      await destination.done;
+      expect(destination.bytes.length, lessThan(payload.length));
+    } finally {
+      await partial.close();
+    }
+    final intact = await sftp.open(path);
+    try {
+      expect(await intact.readBytes(), payload);
+    } finally {
+      await intact.close();
+    }
   });
 
   test('sftp operations', () async {

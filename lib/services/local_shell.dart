@@ -238,7 +238,6 @@ class LocalTerminalSession extends InteractiveTerminalSession {
   void dispose() {
     _disposed = true;
     unawaited(close());
-    controller.dispose();
     super.dispose();
   }
 }

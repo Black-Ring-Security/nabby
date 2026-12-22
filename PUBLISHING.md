@@ -7,7 +7,7 @@
 ```bash
 cd nabby
 gh repo create Black-Ring-Security/nabby --public --source . --push \
-  --description "Free, open source SSH & SFTP client for Android. Edit BY Black Ring Security" \
+  --description "Free, open source SSH and SFTP client for Android by Black Ring Security" \
   --homepage "https://black-ring-security.github.io/nabby/"
 bash tool/setup_github_secrets.sh Black-Ring-Security/nabby   # يرفع مفتاح التوقيع كأسرار مشفرة
 ```
@@ -20,6 +20,16 @@ bash tool/setup_github_secrets.sh Black-Ring-Security/nabby   # يرفع مفت�
 - **About (الترس جنب الوصف) → Topics**: `ssh` `sftp` `terminal` `android` `flutter`
 
 ## 2. البناء
+
+### نسخة اختبار محلية
+
+عند غياب ملف التوقيع `android/key.properties`، يمكنك إنشاء نسخة منفصلة باسم **Nabby Preview** بمفتاح الاختبار. رقم حزمتها `com.blackringsecurity.nabby.preview`، لذا يمكنك تثبيتها بجانب نسخة المتجر ببيانات منفصلة. لا ترفع هذه النسخة إلى المتجر.
+
+```bash
+ORG_GRADLE_PROJECT_allowDebugSigning=true flutter build apk --release
+```
+
+تتطلب نسخة التوزيع ملف `android/key.properties` الذي يحتوي على القيم `storeFile` و`storePassword` و`keyAlias` و`keyPassword`. مسار ملف المفتاح النسبي يبدأ من `android/app/`.
 
 ### من Android Studio
 1. ثبّت إضافتي **Flutter** و **Dart**: Settings → Plugins.
@@ -34,7 +44,8 @@ flutter build appbundle --release
 
 ### أو من GitHub تلقائياً
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+VERSION=$(sed -nE 's/^version: *([^+]+)[+].*/\1/p' pubspec.yaml)
+test -n "$VERSION" && git tag "v$VERSION" && git push origin "v$VERSION"
 ```
 GitHub Actions يبني APK و AAB موقّعين وينشرهم في صفحة **Releases**.  
 إذا كانت متغيرات WIF (`PLAY_WORKLOAD_IDENTITY_PROVIDER` + `PLAY_SERVICE_ACCOUNT`) مضبوطة، يرفع الـ AAB إلى Google Play على مسار **internal** بحالة **completed** افتراضياً (يصل للمجربين الداخليين مباشرة). يمكن تغيير المسار/الحالة عبر `PLAY_TRACK` / `PLAY_STATUS`.
@@ -92,11 +103,11 @@ echo "PLAY_SERVICE_ACCOUNT=${SA_EMAIL}"
 | `PLAY_WORKLOAD_IDENTITY_PROVIDER` | السطر اللي طبعه الأمر أعلاه `projects/…/providers/…` |
 | `PLAY_SERVICE_ACCOUNT` | إيميل الـ service account |
 | `PLAY_TRACK` (اختياري) | `production` / `internal` / … |
-| `PLAY_STATUS` (اختياري) | `draft` (افتراضي) أو `completed` |
+| `PLAY_STATUS` (اختياري) | `completed` (افتراضي) أو `draft` |
 
 **لا تلصق مفاتيح في الشات.** الـ Variables هذي معرفات عامة للمشروع، مو مفاتيح سرية.
 
-بعدها أي تاج `v*` يرفع AAB كمسودة Play. اضغط **Start rollout** في Console إذا كانت `draft`.
+راجع المسار والحالة قبل دفع أي وسم إصدار. للإبقاء على الإصدار كمسوّدة إلى حين المراجعة، اضبط `PLAY_STATUS` على `draft` قبل دفع الوسم.
 
 #### بديل (إذا المؤسسة سمحت بمفاتيح JSON)
 `bash tool/setup_play_secret.sh …` وسر `PLAY_SERVICE_ACCOUNT_JSON` — غير مفضّل إذا السياسة تمنع المفاتيح.
@@ -110,7 +121,7 @@ echo "PLAY_SERVICE_ACCOUNT=${SA_EMAIL}"
 | القسم | الإجابة |
 |---|---|
 | Privacy policy | `https://black-ring-security.github.io/nabby/privacy.html` |
-| Data safety | **No data collected, no data shared** |
+| Data safety | راجع سلوك الإصدار الفعلي وسياسة الخصوصية وأجب عن أسئلة النموذج في Play Console |
 | Ads | No ads |
 | Content rating | جاوب الاستبيان (أداة، بدون محتوى حساس) |
 | Target audience | 18+ |
@@ -126,7 +137,7 @@ echo "PLAY_SERVICE_ACCOUNT=${SA_EMAIL}"
 | `*/full_description.txt` | Full description |
 | `en-US/images/icon.png` | App icon 512×512 |
 | `en-US/images/featureGraphic.png` | Feature graphic 1024×500 |
-| `en-US/images/phoneScreenshots/` | لقطات الشاشة (2-8، مقاس 1080×2160) |
+| `en-US/images/phoneScreenshots/` و `ar/images/phoneScreenshots/` | لقطات الشاشة (2-8، مقاس 1080×2160) |
 | `*/changelogs/<versionCode>.txt` | Release notes (CI copies these into Play `whatsnew-en-US` / `whatsnew-ar` automatically) |
 
 أضف العربية من **Store presence → Main store listing → Manage translations → Arabic**.
@@ -141,8 +152,8 @@ echo "PLAY_SERVICE_ACCOUNT=${SA_EMAIL}"
 1. عدّل الكود.
 2. ارفع النسخة في `pubspec.yaml`: `version: 1.0.1+2`. **الرقم بعد `+` لازم يزيد كل مرة.**
 3. اكتب ملاحظات التحديث في `fastlane/metadata/android/en-US/changelogs/2.txt` (و `ar`) و `CHANGELOG.md`.
-4. `git commit`، بعدها `git tag v1.0.1 && git push origin main v1.0.1`.
-5. **GitHub Release** يطلع تلقائياً. إذا فعّلت `PLAY_SERVICE_ACCOUNT_JSON`، الـ AAB يُرفع لمسودة Play أيضاً — راجع Console واضغط Start rollout.  
+4. تأكّد من تطابق وسم الإصدار مع رقم النسخة قبل إرساله كما في قسم البناء.
+5. ينشر سير العمل **GitHub Release** تلقائيًا. عند تفعيل WIF أو سر `PLAY_SERVICE_ACCOUNT_JSON`، يُرفع ملف AAB إلى المسار والحالة المحدّدين أعلاه.
    بدون السر: حمّل الـ AAB من Releases وارفعه يدوياً: Play Console → Production → Create new release.
 
 بعد مراجعة جوجل:

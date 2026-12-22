@@ -16,6 +16,10 @@ void main() {
 
   tearDown(() {
     messenger.setMockMethodCallHandler(_channel, null);
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('nabby/privacy'),
+      null,
+    );
   });
 
   void mockAuth({required bool result}) {
@@ -101,6 +105,38 @@ void main() {
     expect(lock.locked, isTrue);
   });
 
+  test(
+    'leaving immediately after unlock relocks on the first hidden frame',
+    () async {
+      mockAuth(result: true);
+      final lock = await makeLock({'appLock': true});
+      addTearDown(lock.dispose);
+      expect(await lock.unlock(), isTrue);
+      lock.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      expect(lock.locked, isTrue);
+      expect(await lock.unlock(), isTrue);
+      lock.didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(lock.locked, isTrue);
+    },
+  );
+
+  test('Android screen protection follows saved lock preference', () async {
+    final states = <bool>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('nabby/privacy'), (
+      call,
+    ) async {
+      expect(call.method, 'protectScreen');
+      states.add(call.arguments as bool);
+      return null;
+    });
+    final lock = await makeLock({'appLock': true});
+    addTearDown(lock.dispose);
+    await lock.syncScreenProtection();
+    await lock.setEnabled(false);
+    await lock.setEnabled(true);
+    expect(states, [true, false, true]);
+  });
+
   test('refreshSupport reads the platform capabilities', () async {
     mockAuth(result: true);
     final lock = await makeLock();
@@ -146,6 +182,7 @@ void main() {
             .first,
       );
       expect(guard().absorbing, isTrue);
+      expect(find.bySemanticsLabel('app content'), findsNothing);
 
       mockAuth(result: true);
       await tester.tap(find.byIcon(Icons.fingerprint));
@@ -155,6 +192,7 @@ void main() {
       expect(find.byIcon(Icons.lock_outline), findsNothing);
       expect(find.text('app content'), findsOneWidget);
       expect(guard().absorbing, isFalse);
+      expect(find.bySemanticsLabel('app content'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       lock.dispose();

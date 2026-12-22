@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../services/linux_env.dart';
 import '../services/session.dart';
-import 'terminal_screen.dart';
 
 /// Setup / status screen for the embedded Ubuntu (Linux env) feature.
 class LinuxEnvScreen extends StatefulWidget {
@@ -21,7 +20,7 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<SessionManager>().linuxEnv.refresh();
+      if (mounted) context.read<SessionManager>().linuxEnv.refresh();
     });
   }
 
@@ -74,9 +73,7 @@ class _LinuxEnvScreenState extends State<LinuxEnvScreen> {
   void _open() {
     final mgr = context.read<SessionManager>();
     mgr.openLinuxEnv();
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const TerminalScreen()),
-    );
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override

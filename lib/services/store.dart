@@ -7,6 +7,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/profile.dart';
 
+/// Host metadata is already saved. Only writing the password failed.
+class CredentialSaveFailure implements Exception {
+  const CredentialSaveFailure();
+}
+
 /// Persists profiles, keys and known hosts. Secrets go to the Android Keystore
 /// backed secure storage; everything else to shared preferences.
 class Store extends ChangeNotifier {
@@ -56,7 +61,7 @@ class Store extends ChangeNotifier {
 
     final changed = _normalizeProfiles();
     if (version < _schemaVersion || changed) {
-      if (profiles.isNotEmpty || changed) unawaited(_writeProfiles());
+      if (profiles.isNotEmpty || changed) _bestEffort(_writeProfiles());
       _prefs.setInt(_schemaKey, _schemaVersion);
     }
   }
@@ -94,7 +99,7 @@ class Store extends ChangeNotifier {
         changed = true;
       }
     }
-    if (changed) unawaited(_writeProfiles());
+    if (changed) _bestEffort(_writeProfiles());
   }
 
   void _loadKeys() {
@@ -112,7 +117,7 @@ class Store extends ChangeNotifier {
         changed = true;
       }
     }
-    if (changed) unawaited(_writeKeys());
+    if (changed) _bestEffort(_writeKeys());
   }
 
   void _loadKnownHosts() {
@@ -131,7 +136,9 @@ class Store extends ChangeNotifier {
           final space = value.indexOf(' ');
           if (space > 0) {
             valid[hostPort] = {
-              normalizeHostKeyType(value.substring(0, space)): value.substring(space + 1),
+              normalizeHostKeyType(value.substring(0, space)): value.substring(
+                space + 1,
+              ),
             };
           }
         } else if (value is Map) {
@@ -210,25 +217,41 @@ class Store extends ChangeNotifier {
     return changed;
   }
 
-  Future<void> _writeProfiles() async {
-    final ok = await _prefs.setString(
-      'profiles',
-      jsonEncode(profiles.map((p) => p.toJson()).toList()),
+  static void _bestEffort(Future<void> operation) {
+    unawaited(
+      operation.catchError((Object _) {
+        debugPrint('Could not persist a nonessential store update');
+      }),
     );
-    if (!ok) debugPrint('Failed to persist profiles');
   }
 
-  Future<void> _writeKeys() async {
-    final ok = await _prefs.setString(
-      'keys',
-      jsonEncode(keys.map((k) => k.toJson()).toList()),
-    );
-    if (!ok) debugPrint('Failed to persist keys');
+  /// SharedPreferences updates its cache before the platform write returns.
+  /// Reload after a rejected write so the next read cannot report success.
+  Future<void> _persist(String key, Object value) async {
+    try {
+      if (!await _prefs.setString(key, jsonEncode(value))) {
+        throw StateError('Storage write refused');
+      }
+    } catch (_) {
+      try {
+        await _prefs.reload();
+      } catch (_) {}
+      rethrow;
+    }
   }
 
-  Future<void> _writeKnownHosts() async {
-    final ok = await _prefs.setString('knownHosts', jsonEncode(knownHosts));
-    if (!ok) debugPrint('Failed to persist known hosts');
+  Future<void> _writeProfiles([List<SshProfile>? next]) =>
+      _persist('profiles', (next ?? profiles).map((p) => p.toJson()).toList());
+
+  Future<void> _writeKeys([List<StoredKey>? next]) =>
+      _persist('keys', (next ?? keys).map((k) => k.toJson()).toList());
+
+  Future<void> _commitKnownHosts(Map<String, Map<String, String>> next) async {
+    await _persist('knownHosts', next);
+    knownHosts
+      ..clear()
+      ..addAll(next);
+    notifyListeners();
   }
 
   SshProfile? profileById(String? id) =>
@@ -247,6 +270,43 @@ class Store extends ChangeNotifier {
     return g;
   }
 
+  /// Persist an approved import as one list. Never move an existing password
+  /// to another endpoint, even if a profile changed after the preview.
+  Future<void> mergeProfiles(List<SshProfile> incoming) =>
+      _serialized(() async {
+        final merged = {for (final p in profiles) p.id: p};
+        for (final p in incoming) {
+          final previous = merged[p.id];
+          if (previous != null && !previous.sameEndpoint(p)) {
+            throw StateError('Saved host changed');
+          }
+          merged[p.id] = p;
+        }
+        await _writeProfiles(merged.values.toList());
+        profiles
+          ..clear()
+          ..addAll(merged.values);
+        notifyListeners();
+      });
+
+  Future<void> mergeKnownHosts(
+    Map<String, Map<String, String>> incoming, {
+    required bool replace,
+  }) => _serialized(() async {
+    final merged = {
+      for (final e in knownHosts.entries) e.key: {...e.value},
+    };
+    for (final host in incoming.entries) {
+      final local = merged[host.key] ??= {};
+      for (final entry in host.value.entries) {
+        if (replace || !local.containsKey(entry.key)) {
+          local[entry.key] = entry.value;
+        }
+      }
+    }
+    await _commitKnownHosts(merged);
+  });
+
   Future<void> saveProfile(SshProfile p, {String? password}) {
     return _serialized(() async {
       // Never persist a self-reference or a jump-host cycle. Dangling ids are
@@ -263,22 +323,36 @@ class Store extends ChangeNotifier {
         }
       }
       final i = profiles.indexWhere((e) => e.id == p.id);
-      if (i >= 0) {
-        profiles[i] = p;
-      } else {
-        profiles.add(p);
+      final moved = i >= 0 && !profiles[i].sameEndpoint(p);
+      if (moved) {
+        // A profile ID survives edits and restores. Its old password and
+        // last folder must never follow it to a different account or server.
+        await _secure.delete(key: 'pw:${p.id}');
+        await _prefs.remove('sftpPath:${p.id}');
+        p.lastUsed = null;
       }
-      // Persist the list before touching secrets so a Keystore failure cannot
-      // lose the profile change.
+      final next = [...profiles];
+      if (i >= 0) {
+        next[i] = p;
+      } else {
+        next.add(p);
+      }
+      await _writeProfiles(next);
+      profiles
+        ..clear()
+        ..addAll(next);
+      // A failed secure write must be reported separately so the editor can
+      // keep the user's draft without suggesting the host was lost.
       try {
-        await _writeProfiles();
         if (password != null) {
-          if (password.isEmpty) {
+          if (password.isEmpty && !moved) {
             await _secure.delete(key: 'pw:${p.id}');
-          } else {
+          } else if (password.isNotEmpty) {
             await _secure.write(key: 'pw:${p.id}', value: password);
           }
         }
+      } catch (_) {
+        throw const CredentialSaveFailure();
       } finally {
         notifyListeners();
       }
@@ -286,39 +360,57 @@ class Store extends ChangeNotifier {
   }
 
   void touchProfile(SshProfile p) {
-    if (!profiles.any((e) => e.id == p.id)) return;
-    p.lastUsed = DateTime.now();
-    unawaited(_serialized(() async {
-      await _writeProfiles();
-      notifyListeners();
-    }));
+    _bestEffort(
+      _serialized(() async {
+        final saved = profileById(p.id);
+        if (saved == null || !saved.sameEndpoint(p)) return;
+        saved.lastUsed = DateTime.now();
+        await _writeProfiles();
+        notifyListeners();
+      }),
+    );
   }
 
   Future<void> deleteProfile(SshProfile p) {
     return _serialized(() async {
-      profiles.removeWhere((e) => e.id == p.id);
-      for (final o in profiles) {
-        if (o.jumpHostId == p.id) o.jumpHostId = null;
-      }
-      await _prefs.remove('sftpPath:${p.id}');
-      await _writeProfiles();
+      final next = [
+        for (final other in profiles)
+          if (other.id != p.id)
+            if (other.jumpHostId == p.id)
+              (other.copy()..jumpHostId = null)
+            else
+              other,
+      ];
+      await _writeProfiles(next);
+      // If secure storage is unavailable keep the entry visible for retry.
       try {
+        await _prefs.remove('sftpPath:${p.id}');
         await _secure.delete(key: 'pw:${p.id}');
-      } catch (e) {
-        debugPrint('Could not delete password for ${p.id}: $e');
-      } finally {
-        notifyListeners();
+      } catch (_) {
+        await _writeProfiles();
+        rethrow;
       }
+      profiles
+        ..clear()
+        ..addAll(next);
+      notifyListeners();
     });
   }
 
   Future<String?> passwordFor(String profileId) =>
       _secure.read(key: 'pw:$profileId');
 
-  Future<void> savePassword(String profileId, String password) {
+  // An open tab can outlive edits or deletion of its saved host. Serialize
+  // the check with edits so an old tab cannot read or replace a new secret.
+  Future<String?> connectionPassword(SshProfile p) => _serialized(() async {
+    if (profileById(p.id)?.sameEndpoint(p) != true) return null;
+    return passwordFor(p.id);
+  });
+
+  Future<void> savePassword(SshProfile p, String password) {
     return _serialized(() async {
-      if (!profiles.any((p) => p.id == profileId)) return;
-      await _secure.write(key: 'pw:$profileId', value: password);
+      if (profileById(p.id)?.sameEndpoint(p) != true) return;
+      await _secure.write(key: 'pw:${p.id}', value: password);
     });
   }
 
@@ -329,90 +421,131 @@ class Store extends ChangeNotifier {
     bool keepPassphrase = false,
   }) {
     return _serialized(() async {
-      await _secure.write(key: 'key:${k.id}', value: pem);
       final i = keys.indexWhere((e) => e.id == k.id);
+      final next = [...keys];
       if (i >= 0) {
-        keys[i] = k;
+        next[i] = k;
       } else {
-        keys.add(k);
+        next.add(k);
       }
+      final oldPem = i < 0 ? null : await keyPem(k.id);
+      final oldPass = i < 0 ? null : await keyPassphrase(k.id);
+      await _secure.write(key: 'key:${k.id}', value: pem);
       try {
-        await _writeKeys();
         if (passphrase != null && passphrase.isNotEmpty) {
           await _secure.write(key: 'kp:${k.id}', value: passphrase);
         } else if (!keepPassphrase) {
           await _secure.delete(key: 'kp:${k.id}');
         }
-      } finally {
-        notifyListeners();
+        await _writeKeys(next);
+      } catch (_) {
+        // Do not leave a key with no visible metadata after a failed import.
+        await _secure.write(key: 'key:${k.id}', value: oldPem);
+        await _secure.write(key: 'kp:${k.id}', value: oldPass);
+        rethrow;
       }
+      keys
+        ..clear()
+        ..addAll(next);
+      notifyListeners();
     });
   }
 
   Future<void> renameKey(StoredKey k, String name) {
     return _serialized(() async {
-      if (!keys.any((e) => e.id == k.id)) return;
-      k.name = name;
-      await _writeKeys();
+      final index = keys.indexWhere((e) => e.id == k.id);
+      if (index < 0) return;
+      final next = [...keys];
+      next[index] = StoredKey.fromJson(keys[index].toJson())..name = name;
+      await _writeKeys(next);
+      keys[index] = next[index];
       notifyListeners();
     });
   }
 
   Future<String?> keyPem(String keyId) => _secure.read(key: 'key:$keyId');
 
-  Future<String?> keyPassphrase(String keyId) =>
-      _secure.read(key: 'kp:$keyId');
+  Future<String?> keyPassphrase(String keyId) => _secure.read(key: 'kp:$keyId');
+
+  /// Remembering a passphrase must never re-import a removed key or overwrite
+  /// the metadata of a key that was renamed while the dialog was open.
+  Future<void> rememberKeyPassphrase(
+    String id,
+    String pem,
+    String passphrase,
+  ) => _serialized(() async {
+    if (keyById(id) == null || await keyPem(id) != pem) return;
+    await _secure.write(key: 'kp:$id', value: passphrase);
+  });
 
   Future<void> deleteKey(StoredKey k) {
     return _serialized(() async {
-      keys.removeWhere((e) => e.id == k.id);
-      for (final p in profiles) {
-        if (p.keyId == k.id) p.keyId = null;
-      }
-      await _writeKeys();
-      await _writeProfiles();
+      final remaining = keys.where((e) => e.id != k.id).toList();
+      final unlinked = [
+        for (final p in profiles)
+          if (p.keyId == k.id) (p.copy()..keyId = null) else p,
+      ];
+      await _writeProfiles(unlinked);
       try {
-        await _deleteSecrets(['key:${k.id}', 'kp:${k.id}']);
-      } finally {
-        notifyListeners();
+        await _writeKeys(remaining);
+        try {
+          // Remove the private material only once both metadata writes
+          // succeeded. A failed write must leave the key usable.
+          await _secure.delete(key: 'kp:${k.id}');
+          await _secure.delete(key: 'key:${k.id}');
+        } catch (_) {
+          await _writeKeys();
+          rethrow;
+        }
+      } catch (_) {
+        await _writeProfiles();
+        rethrow;
       }
+      keys
+        ..clear()
+        ..addAll(remaining);
+      profiles
+        ..clear()
+        ..addAll(unlinked);
+      notifyListeners();
     });
   }
 
-  Future<void> _deleteSecrets(List<String> names) async {
-    for (final name in names) {
-      try {
-        await _secure.delete(key: name);
-      } catch (e) {
-        debugPrint('Could not delete secret $name: $e');
-      }
-    }
-  }
+  Future<void> setKnownHost(String hostPort, String type, String fingerprint) =>
+      mergeKnownHosts({
+        hostPort: {normalizeHostKeyType(type): fingerprint},
+      }, replace: true);
 
-  Future<void> setKnownHost(String hostPort, String type, String fingerprint) {
-    (knownHosts[hostPort] ??= {})[normalizeHostKeyType(type)] = fingerprint;
-    notifyListeners();
-    return _serialized(_writeKnownHosts);
-  }
-
-  Future<void> removeKnownHost(String hostPort, {String? type}) {
-    if (type == null) {
-      knownHosts.remove(hostPort);
-    } else {
-      final entry = knownHosts[hostPort];
-      entry?.remove(normalizeHostKeyType(type));
-      if (entry != null && entry.isEmpty) knownHosts.remove(hostPort);
-    }
-    notifyListeners();
-    return _serialized(_writeKnownHosts);
-  }
+  Future<void> removeKnownHost(String hostPort, {String? type}) =>
+      _serialized(() async {
+        final next = {
+          for (final e in knownHosts.entries) e.key: {...e.value},
+        };
+        if (type == null) {
+          next.remove(hostPort);
+        } else {
+          final entry = next[hostPort];
+          entry?.remove(normalizeHostKeyType(type));
+          if (entry != null && entry.isEmpty) next.remove(hostPort);
+        }
+        await _commitKnownHosts(next);
+      });
 
   /// Last folder visited in SFTP for a host, so reopening picks up where you left.
-  String? sftpPathFor(String profileId) =>
-      _prefs.getString('sftpPath:$profileId');
+  String? sftpPathFor(SshProfile profile) =>
+      profileById(profile.id)?.sameEndpoint(profile) == true
+      ? _prefs.getString('sftpPath:${profile.id}')
+      : null;
 
-  Future<void> rememberSftpPath(String profileId, String path) async {
-    final ok = await _prefs.setString('sftpPath:$profileId', path);
-    if (!ok) debugPrint('Failed to persist SFTP path for $profileId');
-  }
+  Future<void> rememberSftpPath(SshProfile profile, String path) =>
+      _serialized(() async {
+        if (profileById(profile.id)?.sameEndpoint(profile) != true) return;
+        try {
+          final ok = await _prefs.setString('sftpPath:${profile.id}', path);
+          if (!ok) debugPrint('Failed to persist SFTP path');
+        } catch (_) {
+          // A cache failure must not fail an otherwise successful listing.
+          debugPrint('Failed to persist SFTP path');
+        }
+      });
 }

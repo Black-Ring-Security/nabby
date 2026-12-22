@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,7 +14,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.system.Os
 import android.system.OsConstants
+import android.view.WindowManager
 import android.webkit.MimeTypeMap
+import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -27,7 +28,6 @@ class MainActivity : FlutterFragmentActivity() {
         const val ALERT_CHANNEL_ID = "ssh_alerts"
         private const val ALERT_NOTIFICATION_ID = 100
         private const val REQ_NOTIFICATIONS = 1
-        private const val REQ_STORAGE = 2
 
         @Volatile
         private var current: MainActivity? = null
@@ -45,9 +45,9 @@ class MainActivity : FlutterFragmentActivity() {
     )
 
     private var channel: MethodChannel? = null
-    private var alertChannelCreated = false
     private var notificationPermissionRequested = false
     private var keepAliveCount = 0
+    private var keepAliveLanguage: String? = null
     private var dartHandlerReady = false
     private var pendingDisconnectAll = false
     private var pendingSave: PendingSave? = null
@@ -74,6 +74,7 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "start" -> {
                         val count = call.argument<Int>("count") ?: 1
+                        keepAliveLanguage = call.argument<String>("language")
                         requestNotificationPermission()
                         if (startKeepAlive(count)) {
                             result.success(null)
@@ -91,9 +92,8 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(null)
                     }
                     "notify" -> {
-                        val title = call.argument<String>("title") ?: "Nabby"
-                        val text = call.argument<String>("text") ?: ""
-                        if (showAlert(title, text)) {
+                        val host = call.argument<String>("host").orEmpty()
+                        if (showDisconnectAlert(host, call.argument<String>("language"))) {
                             result.success(true)
                         } else {
                             result.error(
@@ -113,11 +113,21 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nabby/privacy").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "protectScreen") {
+                    val flag = WindowManager.LayoutParams.FLAG_SECURE
+                    if (call.arguments == true) window.addFlags(flag) else window.clearFlags(flag)
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nabby/downloads").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     "saveToDownloads" -> saveToDownloads(call, result)
-                    "saveToUri" -> saveToUri(call, result)
                     else -> result.notImplemented()
                 }
             }
@@ -166,6 +176,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val intent = Intent(this, SshKeepAliveService::class.java)
             .putExtra(SshKeepAliveService.EXTRA_COUNT, count)
+            .putExtra(SshKeepAliveService.EXTRA_LANGUAGE, keepAliveLanguage)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
@@ -230,23 +241,32 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun showAlert(title: String, text: String): Boolean {
+    private fun showDisconnectAlert(host: String, language: String?): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestNotificationPermission()
             return false
         }
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !nm.areNotificationsEnabled()) {
             return false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !alertChannelCreated) {
+        val localized = notificationContext(language)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                NotificationChannel(ALERT_CHANNEL_ID, "Connection alerts", NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { description = "Tells you when an SSH session drops in the background" }
+                NotificationChannel(ALERT_CHANNEL_ID, localized.getString(R.string.alert_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = localized.getString(R.string.alert_description)
+                }
             )
-            alertChannelCreated = true
+        }
+        // A protected window indicates that app lock is enabled. Keep host
+        // labels out of notification history as well as the lock screen.
+        val isProtected = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        val title = if (isProtected || host.isBlank()) {
+            localized.getString(R.string.session_closed)
+        } else {
+            localized.getString(R.string.disconnected_from, host)
         }
         val open = PendingIntent.getActivity(
             this, 1,
@@ -264,7 +284,8 @@ class MainActivity : FlutterFragmentActivity() {
                 ALERT_NOTIFICATION_ID,
                 builder.setSmallIcon(R.drawable.ic_stat_terminal)
                     .setContentTitle(title)
-                    .setContentText(text)
+                    .setContentText(localized.getString(R.string.open_to_reconnect))
+                    .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
@@ -293,23 +314,8 @@ class MainActivity : FlutterFragmentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
-        when (requestCode) {
-            REQ_NOTIFICATIONS -> if (granted && keepAliveCount > 0) {
-                // Re-post the foreground notification now that it can be shown.
-                startKeepAlive(keepAliveCount)
-            }
-            REQ_STORAGE -> {
-                val pending = pendingSave
-                pendingSave = null
-                if (pending == null) return
-                if (granted) {
-                    startSave(pending.source, pending.name, pending.result)
-                } else {
-                    reply(pending.result) {
-                        it.error("permission", "Storage permission denied", null)
-                    }
-                }
-            }
+        if (requestCode == REQ_NOTIFICATIONS && granted && keepAliveCount > 0) {
+            startKeepAlive(keepAliveCount)
         }
     }
 
@@ -320,72 +326,84 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    /**
-     * Copies a downloaded temp file into the public Download/Nabby folder.
-     * Runs on a background thread; the Flutter side streams the file, so big
-     * downloads are never loaded into memory.
-     */
+    private val chooseDocument = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { response ->
+        val pending = pendingSave ?: return@registerForActivityResult
+        pendingSave = null
+        val uri = response.data?.data
+        when {
+            response.resultCode != RESULT_OK -> pending.result.success(null)
+            uri == null -> pending.result.error("save_failed", "Missing destination", null)
+            else -> startSave(pending, uri)
+        }
+    }
+
+    /** Older devices can use the system picker without storage permissions. */
     private fun saveToDownloads(call: MethodCall, result: MethodChannel.Result) {
         val path = call.argument<String>("path")
-        val name = call.argument<String>("name")
-        if (path == null || name == null) {
-            result.error("bad_args", "path and name are required", null)
+        val name = call.argument<String>("name")?.replace(Regex("[/\\\\]"), "_")
+        if (path == null || name.isNullOrBlank() || name == "." || name == "..") {
+            result.error("bad_args", "A path and filename are required", null)
             return
         }
-        val source = File(path)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-        ) {
-            if (pendingSave != null) {
-                result.error("busy", "Another save is waiting for permission", null)
-                return
-            }
-            // Keep the request so the save can be retried after the grant.
-            pendingSave = PendingSave(source, name, result)
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_STORAGE)
-            return
+        val save = PendingSave(File(path), name, result)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startSave(save)
+        } else {
+            pickDestination(save)
         }
-        startSave(source, name, result)
     }
 
-    private fun startSave(source: File, name: String, result: MethodChannel.Result) {
+    private fun pickDestination(save: PendingSave) {
+        if (pendingSave != null) {
+            save.result.error("busy", "Another file is waiting to be saved", null)
+            return
+        }
+        pendingSave = save
+        try {
+            chooseDocument.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType(save.name)
+                putExtra(Intent.EXTRA_TITLE, save.name)
+            })
+        } catch (e: Exception) {
+            pendingSave = null
+            save.result.error("save_failed", e.message, null)
+        }
+    }
+
+    private fun startSave(save: PendingSave, document: Uri? = null) {
         Thread {
             try {
-                val saved = saveFileToDownloads(source, name)
-                reply(result) { it.success(saved) }
-            } catch (e: UnsupportedOperationException) {
-                reply(result) { it.error("unsupported", e.message, null) }
+                val saved = when {
+                    document != null -> copyToDocument(save, document)
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> saveFileToDownloads(save)
+                    else -> throw UnsupportedOperationException()
+                }
+                reply(save.result) { it.success(saved) }
             } catch (e: Exception) {
-                reply(result) { it.error("save_failed", e.message ?: e.toString(), null) }
+                reply(save.result) {
+                    if (document == null && (e is SecurityException || e is UnsupportedOperationException)) {
+                        pickDestination(save)
+                    } else {
+                        it.error("save_failed", e.message, null)
+                    }
+                }
             }
         }.start()
     }
 
-    /**
-     * Streams [path] into an already picked content [uri]. Used for the system
-     * save dialog on Android versions without direct Downloads access.
-     */
-    private fun saveToUri(call: MethodCall, result: MethodChannel.Result) {
-        val path = call.argument<String>("path")
-        val uriString = call.argument<String>("uri")
-        val name = call.argument<String>("name")
-        if (path == null || uriString == null) {
-            result.error("bad_args", "path and uri are required", null)
-            return
-        }
-        Thread {
-            try {
-                val source = File(path)
-                val uri = Uri.parse(uriString)
-                val out = contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Could not open $uriString")
-                out.use { o -> source.inputStream().use { it.copyTo(o) } }
-                reply(result) { it.success(queryDisplayName(uri) ?: name ?: source.name) }
-            } catch (e: Exception) {
-                reply(result) { it.error("save_failed", e.message ?: e.toString(), null) }
-            }
-        }.start()
+    private fun copyToDocument(save: PendingSave, uri: Uri): String {
+        val output = contentResolver.openOutputStream(uri, "wt")
+            ?: throw IllegalStateException("Could not open the chosen file")
+        output.use { out -> save.source.inputStream().use { it.copyTo(out) } }
+        return queryDisplayName(uri) ?: save.name
     }
+
+    private fun mimeType(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
 
     private fun queryDisplayName(uri: Uri): String? {
         return try {
@@ -398,78 +416,30 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun saveFileToDownloads(source: File, rawName: String): String {
-        val name = rawName.replace(Regex("[/\\\\]"), "_").ifEmpty { "download" }
-        val ext = name.substringAfterLast('.', "").lowercase()
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-            ?: "application/octet-stream"
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Nabby")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("Could not create a Downloads entry")
-            try {
-                val out = resolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Could not open the Downloads file")
-                out.use { o -> source.inputStream().use { it.copyTo(o) } }
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                if (resolver.update(uri, values, null, null) <= 0) {
-                    throw IllegalStateException("Could not finalize the Downloads file")
-                }
-            } catch (e: Exception) {
-                resolver.delete(uri, null, null)
-                throw e
-            }
-            return "Download/Nabby/${queryDisplayName(uri) ?: name}"
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun saveFileToDownloads(save: PendingSave): String {
+        val resolver = contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, save.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType(save.name))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Nabby")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-
-        val dir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "Nabby",
-        )
-        if (!dir.exists() && !dir.mkdirs()) {
-            throw IllegalStateException("Could not create ${dir.path}")
-        }
-        val target = createUniqueFile(dir, name)
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Could not create a Downloads entry")
         try {
-            target.outputStream().use { out ->
-                source.inputStream().use { it.copyTo(out) }
+            val out = resolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Could not open the Downloads file")
+            out.use { o -> save.source.inputStream().use { it.copyTo(o) } }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            if (resolver.update(uri, values, null, null) <= 0) {
+                throw IllegalStateException("Could not finalize the Downloads file")
             }
         } catch (e: Exception) {
-            target.delete()
+            resolver.delete(uri, null, null)
             throw e
         }
-        MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), arrayOf(mime), null)
-        return target.absolutePath
-    }
-
-    /**
-     * Claims a free file name atomically: createNewFile means two saves cannot
-     * pick the same target between the existence check and the write.
-     */
-    private fun createUniqueFile(dir: File, name: String): File {
-        val base = name.substringBeforeLast('.', name)
-        val suffix = name.substringAfterLast('.', "")
-        var i = 0
-        while (true) {
-            val candidate = File(
-                dir,
-                when {
-                    i == 0 -> name
-                    suffix.isEmpty() -> "$base ($i)"
-                    else -> "$base ($i).$suffix"
-                },
-            )
-            i++
-            if (candidate.createNewFile()) return candidate
-            if (i > 999) throw IllegalStateException("Could not find a free name for $name")
-        }
+        return "Download/Nabby/${queryDisplayName(uri) ?: save.name}"
     }
 }
