@@ -96,4 +96,12 @@ class BackgroundKeepAlive {
       return false;
     }
   }
+
+  /// Opens Android's battery optimization screen so OEMs such as MIUI can be
+  /// told not to suspend Nabby while an SSH session is active.
+  static Future<void> openBatterySettings() async {
+    try {
+      await _channel.invokeMethod('openBatterySettings');
+    } catch (_) {}
+  }
 }

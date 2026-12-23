@@ -880,7 +880,9 @@ class _SessionView extends StatelessWidget {
         theme: theme,
         padding: const EdgeInsets.fromLTRB(7, 8, 7, 6),
         cursorType: settings.cursorType,
-        keyboardType: TextInputType.visiblePassword,
+        // A terminal is ordinary text input. Advertising it as a password
+        // makes Gboard and several OEM keyboards enter privacy/incognito mode.
+        keyboardType: TextInputType.text,
         keyboardAppearance: theme.background.computeLuminance() < 0.4
             ? Brightness.dark
             : Brightness.light,

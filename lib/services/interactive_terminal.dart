@@ -45,6 +45,7 @@ abstract class InteractiveTerminalSession extends SessionTab {
 
   bool ctrlLatched = false;
   bool altLatched = false;
+  bool shiftLatched = false;
 
   /// True for phone-local shells (Android sh / Ubuntu). No SFTP or forwards.
   bool get isLocal => false;
@@ -61,22 +62,28 @@ abstract class InteractiveTerminalSession extends SessionTab {
     notifyListeners();
   }
 
+  void toggleShift() {
+    shiftLatched = !shiftLatched;
+    notifyListeners();
+  }
+
   /// Sends a special key from the extra-keys bar, honouring latched modifiers.
   void sendKey(TerminalKey key) {
-    final ctrl = ctrlLatched, alt = altLatched;
+    final ctrl = ctrlLatched, alt = altLatched, shift = shiftLatched;
     clearLatches();
-    terminal.keyInput(key, ctrl: ctrl, alt: alt);
+    terminal.keyInput(key, ctrl: ctrl, alt: alt, shift: shift);
   }
 
   void clearLatches() {
-    if (!ctrlLatched && !altLatched) return;
+    if (!ctrlLatched && !altLatched && !shiftLatched) return;
     ctrlLatched = false;
     altLatched = false;
+    shiftLatched = false;
     notifyListeners();
   }
 
   String applyLatches(String data) {
-    if (!ctrlLatched && !altLatched) return data;
+    if (!ctrlLatched && !altLatched && !shiftLatched) return data;
     if (data.isEmpty) return data;
     if (data.startsWith('\x1b')) {
       // An escape sequence (arrow key, ESC itself) is not a character to
@@ -95,6 +102,12 @@ abstract class InteractiveTerminalSession extends SessionTab {
         out = '\x00';
       } else if (c == 0x3f) {
         out = '\x7f';
+      }
+    }
+    if (shiftLatched && out.length == 1) {
+      final c = out.codeUnitAt(0);
+      if (c >= 0x61 && c <= 0x7a) {
+        out = String.fromCharCode(c - 0x20);
       }
     }
     if (altLatched) out = '\x1b$out';

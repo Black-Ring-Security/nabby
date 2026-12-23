@@ -12,6 +12,8 @@ class CredentialSaveFailure implements Exception {
   const CredentialSaveFailure();
 }
 
+typedef ImportKeyMaterial = ({StoredKey key, String pem, String? passphrase});
+
 /// Persists profiles, keys and known hosts. Secrets go to the Android Keystore
 /// backed secure storage; everything else to shared preferences.
 class Store extends ChangeNotifier {
@@ -29,6 +31,16 @@ class Store extends ChangeNotifier {
 
   final List<SshProfile> profiles = [];
   final List<StoredKey> keys = [];
+  int _profilesRevision = 0;
+
+  /// Changes only when saved host data changes. UI search results can use this
+  /// instead of rebuilding their index for unrelated session or key updates.
+  int get profilesRevision => _profilesRevision;
+
+  void _profilesChanged() {
+    _profilesRevision++;
+    notifyListeners();
+  }
 
   /// `host:port` -> {normalized key type: `SHA256:fingerprint`}.
   /// A server can offer several host keys (ed25519, rsa, ecdsa), so each type
@@ -286,7 +298,7 @@ class Store extends ChangeNotifier {
         profiles
           ..clear()
           ..addAll(merged.values);
-        notifyListeners();
+        _profilesChanged();
       });
 
   Future<void> mergeKnownHosts(
@@ -354,7 +366,7 @@ class Store extends ChangeNotifier {
       } catch (_) {
         throw const CredentialSaveFailure();
       } finally {
-        notifyListeners();
+        _profilesChanged();
       }
     });
   }
@@ -366,7 +378,7 @@ class Store extends ChangeNotifier {
         if (saved == null || !saved.sameEndpoint(p)) return;
         saved.lastUsed = DateTime.now();
         await _writeProfiles();
-        notifyListeners();
+        _profilesChanged();
       }),
     );
   }
@@ -393,7 +405,7 @@ class Store extends ChangeNotifier {
       profiles
         ..clear()
         ..addAll(next);
-      notifyListeners();
+      _profilesChanged();
     });
   }
 
@@ -507,7 +519,7 @@ class Store extends ChangeNotifier {
       profiles
         ..clear()
         ..addAll(unlinked);
-      notifyListeners();
+      _profilesChanged();
     });
   }
 
@@ -531,6 +543,157 @@ class Store extends ChangeNotifier {
         await _commitKnownHosts(next);
       });
 
+  /// Applies an approved restore as one recoverable storage operation. Every
+  /// metadata and secure-storage write is rolled back if a later write fails.
+  Future<void> applyImport({
+    required List<SshProfile> incomingProfiles,
+    required List<ImportKeyMaterial> incomingKeys,
+    required Map<String, Map<String, String>> incomingKnownHosts,
+    required bool replaceKnownHosts,
+  }) => _serialized(() async {
+    if (incomingProfiles.isEmpty &&
+        incomingKeys.isEmpty &&
+        incomingKnownHosts.isEmpty) {
+      return;
+    }
+    final snapshot = await _captureSnapshot();
+    try {
+      final mergedProfiles = {for (final p in profiles) p.id: p};
+      for (final profile in incomingProfiles) {
+        final existing = mergedProfiles[profile.id];
+        if (existing != null && !existing.sameEndpoint(profile)) {
+          throw StateError('Saved host changed');
+        }
+        mergedProfiles[profile.id] = profile;
+      }
+
+      final mergedKeys = [...keys];
+      for (final item in incomingKeys) {
+        if (mergedKeys.any((key) => key.id == item.key.id)) {
+          throw StateError('Key already exists');
+        }
+        await _secure.write(key: 'key:${item.key.id}', value: item.pem);
+        if (item.passphrase != null && item.passphrase!.isNotEmpty) {
+          await _secure.write(
+            key: 'kp:${item.key.id}',
+            value: item.passphrase!,
+          );
+        }
+        mergedKeys.add(item.key);
+      }
+
+      final mergedKnownHosts = {
+        for (final entry in knownHosts.entries) entry.key: {...entry.value},
+      };
+      for (final entry in incomingKnownHosts.entries) {
+        final local = mergedKnownHosts[entry.key] ??= {};
+        for (final key in entry.value.entries) {
+          if (replaceKnownHosts || !local.containsKey(key.key)) {
+            local[key.key] = key.value;
+          }
+        }
+      }
+
+      await _persist(
+        'profiles',
+        mergedProfiles.values.map((p) => p.toJson()).toList(),
+      );
+      await _persist('keys', mergedKeys.map((key) => key.toJson()).toList());
+      if (incomingKnownHosts.isNotEmpty) {
+        await _persist('knownHosts', mergedKnownHosts);
+      }
+
+      profiles
+        ..clear()
+        ..addAll(mergedProfiles.values);
+      keys
+        ..clear()
+        ..addAll(mergedKeys);
+      if (incomingKnownHosts.isNotEmpty) {
+        knownHosts
+          ..clear()
+          ..addAll(mergedKnownHosts);
+      }
+      _profilesRevision++;
+      notifyListeners();
+    } catch (error, stack) {
+      try {
+        await _restoreSnapshot(
+          snapshot,
+          extraKeyIds: incomingKeys.map((item) => item.key.id),
+        );
+      } catch (rollbackError) {
+        debugPrint('Import rollback failed: $rollbackError');
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
+  });
+
+  Future<_StoreSnapshot> _captureSnapshot() async {
+    final secrets = <String, ({String? pem, String? passphrase})>{};
+    for (final key in keys) {
+      secrets[key.id] = (
+        pem: await keyPem(key.id),
+        passphrase: await keyPassphrase(key.id),
+      );
+    }
+    return _StoreSnapshot(
+      profiles: profiles.map((profile) => profile.copy()).toList(),
+      keys: keys.map((key) => StoredKey.fromJson(key.toJson())).toList(),
+      knownHosts: {
+        for (final entry in knownHosts.entries) entry.key: {...entry.value},
+      },
+      secrets: secrets,
+    );
+  }
+
+  Future<void> _restoreSnapshot(
+    _StoreSnapshot snapshot, {
+    Iterable<String> extraKeyIds = const [],
+  }) async {
+    final currentIds = {...keys.map((key) => key.id), ...extraKeyIds};
+    final savedIds = snapshot.keys.map((key) => key.id).toSet();
+    for (final id in currentIds.difference(savedIds)) {
+      await _secure.delete(key: 'key:$id');
+      await _secure.delete(key: 'kp:$id');
+    }
+    for (final entry in snapshot.secrets.entries) {
+      if (entry.value.pem == null) {
+        await _secure.delete(key: 'key:${entry.key}');
+      } else {
+        await _secure.write(key: 'key:${entry.key}', value: entry.value.pem!);
+      }
+      if (entry.value.passphrase == null) {
+        await _secure.delete(key: 'kp:${entry.key}');
+      } else {
+        await _secure.write(
+          key: 'kp:${entry.key}',
+          value: entry.value.passphrase!,
+        );
+      }
+    }
+    await _persist(
+      'profiles',
+      snapshot.profiles.map((profile) => profile.toJson()).toList(),
+    );
+    await _persist('keys', snapshot.keys.map((key) => key.toJson()).toList());
+    await _persist('knownHosts', snapshot.knownHosts);
+    profiles
+      ..clear()
+      ..addAll(snapshot.profiles.map((profile) => profile.copy()));
+    keys
+      ..clear()
+      ..addAll(snapshot.keys.map((key) => StoredKey.fromJson(key.toJson())));
+    knownHosts
+      ..clear()
+      ..addAll({
+        for (final entry in snapshot.knownHosts.entries)
+          entry.key: {...entry.value},
+      });
+    _profilesRevision++;
+    notifyListeners();
+  }
+
   /// Last folder visited in SFTP for a host, so reopening picks up where you left.
   String? sftpPathFor(SshProfile profile) =>
       profileById(profile.id)?.sameEndpoint(profile) == true
@@ -548,4 +711,18 @@ class Store extends ChangeNotifier {
           debugPrint('Failed to persist SFTP path');
         }
       });
+}
+
+class _StoreSnapshot {
+  _StoreSnapshot({
+    required this.profiles,
+    required this.keys,
+    required this.knownHosts,
+    required this.secrets,
+  });
+
+  final List<SshProfile> profiles;
+  final List<StoredKey> keys;
+  final Map<String, Map<String, String>> knownHosts;
+  final Map<String, ({String? pem, String? passphrase})> secrets;
 }

@@ -62,8 +62,8 @@ Future<void> importProfiles(BuildContext context, {bool tabby = false}) async {
     final summary = [
       if (plan.newKeys.isNotEmpty) l10n.keysRestored(plan.newKeys.length),
       if (plan.added.isNotEmpty) l10n.addedCount(plan.added.length),
-      if (choices.updateExisting && plan.updated.isNotEmpty)
-        l10n.updatedCount(plan.updated.length),
+      if (plan.updated.any(choices.updates))
+        l10n.updatedCount(plan.updated.where(choices.updates).length),
       if (fingerprints > 0) l10n.importedFingerprints(fingerprints),
       if (choices.includeSettings && document.settings != null)
         l10n.preferencesRestored,
@@ -74,6 +74,78 @@ Future<void> importProfiles(BuildContext context, {bool tabby = false}) async {
           : l10n.restoreDone(
               summary.isEmpty ? l10n.nothingNew : summary.join(' · '),
             ),
+    );
+  } on ImportTooLarge catch (error) {
+    toast(l10n.fileSizeLimit(error.maxBytes ~/ (1024 * 1024)));
+  } catch (_) {
+    toast(applying ? l10n.importWriteFailed : l10n.importUnavailable);
+  }
+}
+
+/// Lets users bring hosts from Tabby, OpenSSH config, Termius-style exports,
+/// generic SSH JSON/CSV files, or a pasted address list through one picker.
+Future<void> importSshHosts(BuildContext context) async {
+  final l10n = AppLocalizations.of(context);
+  final store = context.read<Store>();
+  final settings = context.read<AppSettings>();
+  var applying = false;
+  try {
+    final file = await FilePicker.pickFile();
+    if (file == null || !context.mounted) return;
+    final document = await withProgress(
+      context,
+      l10n.readingFile,
+      () async => BackupDocument.readAuto(
+        await readImportFile(file),
+        fileName: file.name,
+      ),
+    );
+    if (!context.mounted) return;
+    if (document.profiles.isEmpty) {
+      toast(l10n.noSshProfilesFound);
+      return;
+    }
+    var keys = <KeyEntry>[];
+    if (document.encryptedKeys != null) {
+      final secret = await promptSecret(
+        title: l10n.backupPassphrase,
+        label: l10n.passphrase,
+        offerRemember: false,
+      );
+      if (secret == null || !context.mounted) return;
+      try {
+        keys = await withProgress(
+          context,
+          l10n.keyProcessing,
+          () => document.unlock(secret.value),
+        );
+      } catch (_) {
+        toast(l10n.wrongPassphrase);
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    final plan = RestorePlan(document, store, keys: keys);
+    final choices = await reviewImport(context, plan, migration: true);
+    if (choices == null || !context.mounted) return;
+    applying = true;
+    await withProgress(
+      context,
+      l10n.importingData,
+      () => plan.apply(store, settings, choices),
+    );
+    final fingerprints = plan.hostKeysFor(choices).length;
+    final summary = [
+      if (plan.newKeys.isNotEmpty) l10n.keysRestored(plan.newKeys.length),
+      if (plan.added.isNotEmpty) l10n.addedCount(plan.added.length),
+      if (plan.updated.any(choices.updates))
+        l10n.updatedCount(plan.updated.where(choices.updates).length),
+      if (fingerprints > 0) l10n.importedFingerprints(fingerprints),
+      if (choices.includeSettings && document.settings != null)
+        l10n.preferencesRestored,
+    ];
+    toast(
+      l10n.restoreDone(summary.isEmpty ? l10n.nothingNew : summary.join(' · ')),
     );
   } on ImportTooLarge catch (error) {
     toast(l10n.fileSizeLimit(error.maxBytes ~/ (1024 * 1024)));

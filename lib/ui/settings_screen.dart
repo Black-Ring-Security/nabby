@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../services/app_lock.dart';
 import '../services/color_schemes.dart';
+import '../services/keepalive.dart';
 import '../services/settings.dart';
 import '../services/store.dart';
 import '../services/updates.dart';
@@ -227,6 +228,13 @@ class SettingsScreen extends StatelessWidget {
                   onChanged: (v) => s.update((x) => x.backgroundService = v),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.battery_alert_outlined),
+                  title: Text(l10n.backgroundBatterySettings),
+                  subtitle: Text(l10n.backgroundBatterySettingsSubtitle),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: BackgroundKeepAlive.openBatterySettings,
+                ),
+                ListTile(
                   title: Text(l10n.knownHosts),
                   subtitle: Text(l10n.savedHostKeys(store.knownHosts.length)),
                   trailing: const Icon(Icons.chevron_right),
@@ -266,9 +274,9 @@ class SettingsScreen extends StatelessWidget {
               _section(context, l10n.data, [
                 ListTile(
                   leading: const Icon(Icons.download_for_offline_outlined),
-                  title: Text(l10n.importFromTabby),
-                  subtitle: Text(l10n.importFromTabbySubtitle),
-                  onTap: () => importTabby(context),
+                  title: Text(l10n.importSshHosts),
+                  subtitle: Text(l10n.importSshHostsSubtitle),
+                  onTap: () => importSshHosts(context),
                 ),
                 ListTile(
                   leading: const Icon(Icons.save_alt),

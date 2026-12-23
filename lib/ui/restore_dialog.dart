@@ -9,8 +9,9 @@ Future<RestoreOptions?> reviewImport(
   BuildContext context,
   RestorePlan plan, {
   bool tabby = false,
+  bool migration = false,
 }) {
-  final choices = RestoreOptions();
+  final choices = RestoreOptions()..includeSettings = !migration;
   return showDialog<RestoreOptions>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -84,7 +85,11 @@ Future<RestoreOptions?> reviewImport(
             l10n.keysAlreadyPresent(plan.duplicateKeys),
           if (needsKey > 0) l10n.needKeyCount(needsKey),
           if (missingJumps > 0) l10n.importJumpMissing(missingJumps),
+          if (plan.document.importWarnings.isNotEmpty)
+            l10n.importSourceWarnings,
           if (tabby) l10n.passwordsAndKeysAgain,
+          if (migration && !tabby && plan.document.importSource != 'nabby')
+            l10n.externalImportSecrets,
         ];
         return Dialog(
           insetPadding: const EdgeInsets.symmetric(
@@ -100,7 +105,7 @@ Future<RestoreOptions?> reviewImport(
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
                   child: Text(
-                    tabby ? l10n.reviewImport : l10n.reviewRestore,
+                    tabby || migration ? l10n.reviewImport : l10n.reviewRestore,
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
@@ -132,10 +137,61 @@ Future<RestoreOptions?> reviewImport(
                             l10n.hosts,
                             plan.updated.map(describe).toList(),
                           ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4, bottom: 4),
+                            child: Text(
+                              l10n.chooseImportConflicts,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                           choice(
                             l10n.importUpdates(plan.updated.length),
                             choices.updateExisting,
-                            (v) => choices.updateExisting = v,
+                            (v) {
+                              choices.updateExisting = v;
+                              if (!v) choices.updateProfileIds.clear();
+                            },
+                          ),
+                          ExpansionTile(
+                            dense: true,
+                            tilePadding: EdgeInsets.zero,
+                            childrenPadding: EdgeInsets.zero,
+                            shape: const Border(),
+                            title: Text(l10n.hosts),
+                            children: [
+                              for (final host in plan.updated)
+                                CheckboxListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  value:
+                                      choices.updateExisting ||
+                                      choices.updateProfileIds.contains(
+                                        host.id,
+                                      ),
+                                  onChanged: choices.updateExisting
+                                      ? null
+                                      : (value) => refresh(() {
+                                          if (value == true) {
+                                            choices.updateProfileIds.add(
+                                              host.id,
+                                            );
+                                          } else {
+                                            choices.updateProfileIds.remove(
+                                              host.id,
+                                            );
+                                          }
+                                        }),
+                                  title: Text(host.displayName),
+                                  subtitle: Text(
+                                    host.address,
+                                    textDirection: TextDirection.ltr,
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                         if (plan.hostKeyCount > 0)
@@ -146,6 +202,11 @@ Future<RestoreOptions?> reviewImport(
                             ])
                               '${key.host} · ${key.type}\n${key.fingerprint}',
                           ]),
+                        if (plan.document.importWarnings.isNotEmpty)
+                          details(
+                            l10n.importSourceWarnings,
+                            plan.document.importWarnings,
+                          ),
                         if (summary.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -205,7 +266,9 @@ Future<RestoreOptions?> reviewImport(
                         onPressed: plan.hasChanges(choices)
                             ? () => Navigator.pop(context, choices)
                             : null,
-                        child: Text(tabby ? l10n.import : l10n.restore),
+                        child: Text(
+                          tabby || migration ? l10n.import : l10n.restore,
+                        ),
                       ),
                     ],
                   ),

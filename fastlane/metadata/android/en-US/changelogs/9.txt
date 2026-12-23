@@ -1,0 +1,7 @@
+- Import hosts from Tabby, Nabby backup, OpenSSH, common SSH exports, or address lists.
+- Use the normal mobile keyboard mode in the terminal.
+- Add Shift, Enter, and Backspace to the terminal helper keys.
+- Reduce host screen lag during active sessions.
+- Import connection details from Termius, PuTTY, SecureCRT, and MobaXterm exports.
+- Keep background SSH sessions alive more reliably on Xiaomi and other phones that stop apps in the background.
+- Open battery settings from Nabby to allow unrestricted background activity.

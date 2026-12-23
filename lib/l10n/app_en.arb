@@ -139,6 +139,8 @@
   "scrollbackLines": "Scrollback lines",
   "stayConnectedInBackground": "Stay connected in background",
   "stayConnectedInBackgroundSubtitle": "Shows a notification while sessions are open so Android keeps them alive",
+  "backgroundBatterySettings": "Allow unrestricted background activity",
+  "backgroundBatterySettingsSubtitle": "Useful on Xiaomi and other phones that stop apps after a few seconds. Enable Autostart for Nabby too if your phone offers it.",
   "knownHosts": "Known hosts",
   "savedHostKeys": "{count, plural, =0{No saved host keys} =1{1 saved host key} other{{count} saved host keys}}",
   "@savedHostKeys": {
@@ -147,6 +149,8 @@
   "data": "Data",
   "importFromTabby": "Import from Tabby",
   "importFromTabbySubtitle": "Pick config.yaml from Tabby desktop (~/.config/tabby/config.yaml)",
+  "importSshHosts": "Import SSH hosts",
+  "importSshHostsSubtitle": "Tabby, Nabby, Termius, PuTTY, SecureCRT, MobaXterm, OpenSSH, JSON/CSV, or address lists",
   "exportBackup": "Export backup",
   "exportBackupSubtitle": "Hosts, known hosts and settings; private keys optional (encrypted)",
   "restoreBackup": "Restore backup",
@@ -155,11 +159,14 @@
   "checkForUpdates": "Check for updates",
   "openSourceLicenses": "Open source licenses",
   "noSshProfilesFound": "No SSH profiles found in that file",
-  "importedProfiles": "{count, plural, =1{Imported 1 SSH profile from Tabby.} other{Imported {count} SSH profiles from Tabby.}}",
+  "importedProfiles": "{count, plural, =1{Imported 1 SSH profile.} other{Imported {count} SSH profiles.}}",
   "@importedProfiles": {
     "placeholders": { "count": { "type": "int" } }
   },
   "passwordsAndKeysAgain": "Passwords and keys must be added again.",
+  "externalImportSecrets": "Passwords and private keys are never copied from external imports.",
+  "importSourceWarnings": "Some source settings need review.",
+  "chooseImportConflicts": "Choose which existing hosts to update. Hosts you leave unchecked stay unchanged.",
   "importFailed": "Import failed: {error}",
   "@importFailed": {
     "placeholders": { "error": { "type": "String" } }

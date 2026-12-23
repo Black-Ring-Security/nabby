@@ -48,17 +48,24 @@ class SshKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_DISCONNECT_ALL) {
+        // A sticky service can be recreated with a null intent after the
+        // process was killed. Dart owns the actual SSH sessions, so do not
+        // show a false active-session notification in that situation.
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent.action == ACTION_DISCONNECT_ALL) {
             MainActivity.requestDisconnectAll()
             stopSelf()
             return START_NOT_STICKY
         }
-        val count = intent?.getIntExtra(EXTRA_COUNT, 1) ?: 1
+        val count = intent.getIntExtra(EXTRA_COUNT, 1)
         if (count <= 0) {
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = buildNotification(count, intent?.getStringExtra(EXTRA_LANGUAGE))
+        val notification = buildNotification(count, intent.getStringExtra(EXTRA_LANGUAGE))
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -74,7 +81,10 @@ class SshKeepAliveService : Service() {
         acquireWakeLock()
         handler.removeCallbacks(renewWakeLock)
         handler.postDelayed(renewWakeLock, WAKE_LOCK_RENEW_MS)
-        return START_NOT_STICKY
+        // Keep the service registered if the task is removed or MIUI briefly
+        // reclaims the process. The Flutter side stops it when the last tab
+        // closes or background sessions are disabled.
+        return START_STICKY
     }
 
     private fun acquireWakeLock() {
@@ -136,7 +146,8 @@ class SshKeepAliveService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        stopSelf()
+        // Do not stop here. Removing the activity task is not the same as
+        // disconnecting the user's SSH sessions, especially on MIUI devices.
         super.onTaskRemoved(rootIntent)
     }
 
