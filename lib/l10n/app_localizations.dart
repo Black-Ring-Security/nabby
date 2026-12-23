@@ -770,6 +770,18 @@ abstract class AppLocalizations {
   /// **'Shows a notification while sessions are open so Android keeps them alive'**
   String get stayConnectedInBackgroundSubtitle;
 
+  /// No description provided for @backgroundBatterySettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow unrestricted background activity'**
+  String get backgroundBatterySettings;
+
+  /// No description provided for @backgroundBatterySettingsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Useful on Xiaomi and other phones that stop apps after a few seconds. Enable Autostart for Nabby too if your phone offers it.'**
+  String get backgroundBatterySettingsSubtitle;
+
   /// No description provided for @knownHosts.
   ///
   /// In en, this message translates to:
@@ -799,6 +811,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pick config.yaml from Tabby desktop (~/.config/tabby/config.yaml)'**
   String get importFromTabbySubtitle;
+
+  /// No description provided for @importSshHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'Import SSH hosts'**
+  String get importSshHosts;
+
+  /// No description provided for @importSshHostsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabby, Nabby, Termius, PuTTY, SecureCRT, MobaXterm, OpenSSH, JSON/CSV, or address lists'**
+  String get importSshHostsSubtitle;
 
   /// No description provided for @exportBackup.
   ///
@@ -851,7 +875,7 @@ abstract class AppLocalizations {
   /// No description provided for @importedProfiles.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{Imported 1 SSH profile from Tabby.} other{Imported {count} SSH profiles from Tabby.}}'**
+  /// **'{count, plural, =1{Imported 1 SSH profile.} other{Imported {count} SSH profiles.}}'**
   String importedProfiles(int count);
 
   /// No description provided for @passwordsAndKeysAgain.
@@ -859,6 +883,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Passwords and keys must be added again.'**
   String get passwordsAndKeysAgain;
+
+  /// No description provided for @externalImportSecrets.
+  ///
+  /// In en, this message translates to:
+  /// **'Passwords and private keys are never copied from external imports.'**
+  String get externalImportSecrets;
+
+  /// No description provided for @importSourceWarnings.
+  ///
+  /// In en, this message translates to:
+  /// **'Some source settings need review.'**
+  String get importSourceWarnings;
+
+  /// No description provided for @chooseImportConflicts.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which existing hosts to update. Hosts you leave unchecked stay unchanged.'**
+  String get chooseImportConflicts;
 
   /// No description provided for @importFailed.
   ///

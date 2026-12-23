@@ -6,6 +6,7 @@ import '../models/profile.dart';
 import 'backup_keys.dart';
 import 'settings.dart';
 import 'store.dart';
+import 'ssh_import.dart';
 import 'tabby_import.dart';
 
 typedef KeyEntry = ({StoredKey key, String pem, String? passphrase});
@@ -20,6 +21,8 @@ class BackupDocument {
     this.encryptedKeys,
     this.unresolvedJumps = 0,
     this.keyLogins = 0,
+    this.importSource = 'nabby',
+    this.importWarnings = const [],
   });
 
   final List<SshProfile> profiles;
@@ -28,6 +31,8 @@ class BackupDocument {
   final Map<String, dynamic>? encryptedKeys;
   final int unresolvedJumps;
   final int keyLogins;
+  final String importSource;
+  final List<String> importWarnings;
 
   static Future<BackupDocument> read(Uint8List bytes, {bool tabby = false}) =>
       Isolate.run(() {
@@ -42,6 +47,28 @@ class BackupDocument {
         final json = jsonDecode(text);
         if (json is! Map<String, dynamic>) throw const FormatException();
         return BackupDocument.fromJson(json);
+      });
+
+  /// Detects Nabby, Tabby, OpenSSH, common JSON/CSV exports, and SSH address
+  /// lists without importing passwords or private keys.
+  static Future<BackupDocument> readAuto(Uint8List bytes, {String? fileName}) =>
+      Isolate.run(() {
+        final text = utf8.decode(bytes);
+        final value = text.trimLeft();
+        if (value.startsWith('{') || value.startsWith('[')) {
+          final decoded = jsonDecode(text);
+          if (decoded is Map<String, dynamic> && decoded['app'] == 'nabby') {
+            return BackupDocument.fromJson(decoded);
+          }
+        }
+        final result = SshImport.parse(text, fileName: fileName);
+        return BackupDocument(
+          profiles: result.profiles,
+          unresolvedJumps: result.unresolvedJumps,
+          keyLogins: result.keyLogins,
+          importSource: result.source.name,
+          importWarnings: result.warnings,
+        );
       });
 
   factory BackupDocument.fromJson(Map<String, dynamic> data) {

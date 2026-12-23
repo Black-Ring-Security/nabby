@@ -71,7 +71,8 @@ accent colors, font size, cursor style. English and Arabic UI (RTL), with a
 System / English / Arabic language setting.
 
 **Hosts**: groups, favorites, recent, color tags, quick connect (`user@host:port`),
-import from Tabby desktop (`~/.config/tabby/config.yaml`), and preview changes before restoring a backup.
+import from Tabby, Nabby, Termius, PuTTY, SecureCRT, MobaXterm, OpenSSH, JSON,
+CSV, or SSH address lists, and preview changes before applying a migration.
 
 **Backups** contain readable host details, startup commands, port forwards, trusted
 fingerprints and settings. Saved login passwords are excluded. If you include private

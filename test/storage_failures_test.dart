@@ -1,6 +1,8 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabby/models/profile.dart';
+import 'package:nabby/services/backup.dart';
+import 'package:nabby/services/restore_plan.dart';
 import 'package:nabby/services/settings.dart';
 import 'package:nabby/services/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +12,7 @@ class _Preferences implements SharedPreferences {
   final _disk = <String, String>{};
   final _cache = <String, String>{};
   String? reject;
+  String? rejectOnce;
 
   @override
   int? getInt(String key) => key == 'schemaVersion' ? 3 : null;
@@ -28,6 +31,10 @@ class _Preferences implements SharedPreferences {
   Future<bool> setString(String key, String value) async {
     _cache[key] = value;
     if (key == reject) return false;
+    if (key == rejectOnce) {
+      rejectOnce = null;
+      return false;
+    }
     _disk[key] = value;
     return true;
   }
@@ -71,6 +78,62 @@ void main() {
     expect(Store(prefs).profiles.single.name, 'Changed');
     expect(await store.connectionPassword(host), 'second');
   });
+
+  test(
+    'failed multi-part imports roll back keys, hosts, and fingerprints',
+    () async {
+      final key = StoredKey(name: 'Imported');
+      final profile = SshProfile(name: 'Imported host', host: 'imported.test');
+      prefs.rejectOnce = 'knownHosts';
+      await expectLater(
+        store.applyImport(
+          incomingProfiles: [profile],
+          incomingKeys: [
+            (key: key, pem: 'imported-pem', passphrase: 'imported-pass'),
+          ],
+          incomingKnownHosts: {
+            'imported.test:22': {'ssh-ed25519': 'SHA256:imported'},
+          },
+          replaceKnownHosts: false,
+        ),
+        throwsStateError,
+      );
+      expect(store.profiles, isEmpty);
+      expect(store.keys, isEmpty);
+      expect(store.knownHosts, isEmpty);
+      expect(await store.keyPem(key.id), isNull);
+      expect(await store.keyPassphrase(key.id), isNull);
+      expect(Store(prefs).profiles, isEmpty);
+      expect(Store(prefs).keys, isEmpty);
+      expect(Store(prefs).knownHosts, isEmpty);
+    },
+  );
+
+  test(
+    'failed restore rolls settings back with the storage transaction',
+    () async {
+      final settings = AppSettings(prefs);
+      final plan = RestorePlan(
+        BackupDocument(
+          profiles: [SshProfile(name: 'Imported', host: 'imported.test')],
+          settings: {'fontSize': 28},
+          hostKeys: {
+            'imported.test:22': {'ssh-ed25519': 'SHA256:imported'},
+          },
+        ),
+        store,
+      );
+      prefs.rejectOnce = 'knownHosts';
+      await expectLater(
+        plan.apply(store, settings, RestoreOptions()..includeHostKeys = true),
+        throwsStateError,
+      );
+      expect(settings.fontSize, 13);
+      expect(AppSettings(prefs).fontSize, 13);
+      expect(store.profiles, isEmpty);
+      expect(store.knownHosts, isEmpty);
+    },
+  );
 
   test(
     'a failed fingerprint write cannot be silently trusted or forgotten',

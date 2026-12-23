@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.7
+
+- Import hosts from Tabby, OpenSSH config, common SSH JSON and CSV exports, or SSH address lists.
+- Preserve a review step and keep external passwords and private keys out of imports.
+- Make restore writes recoverable and choose which existing hosts to update.
+- Add migration adapters for Termius, PuTTY, SecureCRT, and MobaXterm exports.
+- Use the standard mobile keyboard mode in the terminal instead of triggering privacy or incognito keyboard behavior.
+- Add Shift, Enter, and Backspace to the mobile terminal helper keys.
+- Reduce host-search work during terminal output and other session updates.
+- Keep background SSH sessions alive when the app task is removed, with a battery-optimization shortcut for Xiaomi and other aggressive OEMs.
+
 ## Unreleased
 
 ## 1.1.6

@@ -387,6 +387,13 @@ class AppLocalizationsAr extends AppLocalizations {
       'يعرض إشعاراً أثناء فتح الجلسات ليبقي Android عليها نشطة';
 
   @override
+  String get backgroundBatterySettings => 'السماح بالنشاط في الخلفية دون قيود';
+
+  @override
+  String get backgroundBatterySettingsSubtitle =>
+      'مفيد على هواتف Xiaomi وغيرها التي توقف التطبيقات بعد ثوانٍ قليلة. فعّل التشغيل التلقائي لـ Nabby أيضًا إذا كان هاتفك يوفره.';
+
+  @override
   String get knownHosts => 'الخوادم المعروفة';
 
   @override
@@ -413,6 +420,13 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get importFromTabbySubtitle =>
       'اختر config.yaml من Tabby على الحاسوب (~/.config/tabby/config.yaml)';
+
+  @override
+  String get importSshHosts => 'استيراد خوادم SSH';
+
+  @override
+  String get importSshHostsSubtitle =>
+      'Tabby أو Nabby أو Termius أو PuTTY أو SecureCRT أو MobaXterm أو OpenSSH أو ملفات JSON/CSV وقوائم العناوين';
 
   @override
   String get exportBackup => 'تصدير نسخة احتياطية';
@@ -445,11 +459,11 @@ class AppLocalizationsAr extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'تم استيراد $count خادم SSH من Tabby.',
-      many: 'تم استيراد $count خادم SSH من Tabby.',
-      few: 'تم استيراد $count خوادم SSH من Tabby.',
-      two: 'تم استيراد خادمَي SSH من Tabby.',
-      one: 'تم استيراد خادم SSH واحد من Tabby.',
+      other: 'تم استيراد $count خادم SSH.',
+      many: 'تم استيراد $count خادم SSH.',
+      few: 'تم استيراد $count خوادم SSH.',
+      two: 'تم استيراد خادمَي SSH.',
+      one: 'تم استيراد خادم SSH واحد.',
     );
     return '$_temp0';
   }
@@ -457,6 +471,17 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get passwordsAndKeysAgain =>
       'يجب إضافة كلمات المرور والمفاتيح مرة أخرى.';
+
+  @override
+  String get externalImportSecrets =>
+      'لا يتم نسخ كلمات المرور والمفاتيح الخاصة من عمليات الاستيراد الخارجية.';
+
+  @override
+  String get importSourceWarnings => 'تحتاج بعض إعدادات المصدر إلى مراجعة.';
+
+  @override
+  String get chooseImportConflicts =>
+      'اختر الخوادم الموجودة التي تريد تحديثها. ستبقى الخوادم غير المحددة دون تغيير.';
 
   @override
   String importFailed(String error) {

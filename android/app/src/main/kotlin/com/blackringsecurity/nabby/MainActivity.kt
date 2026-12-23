@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
 import android.view.WindowManager
@@ -59,11 +60,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         current = null
-        // The Flutter engine (and its SSH sockets) goes away with this activity;
-        // don't leave the foreground service and its wake lock behind.
-        if (!isChangingConfigurations) {
-            stopService(Intent(this, SshKeepAliveService::class.java))
-        }
+        // The foreground service owns background-session lifetime. Stopping it
+        // from activity destruction breaks task switching and MIUI background
+        // handling. Dart stops it when the final session is closed.
         super.onDestroy()
     }
 
@@ -102,6 +101,10 @@ class MainActivity : FlutterFragmentActivity() {
                                 null,
                             )
                         }
+                    }
+                    "openBatterySettings" -> {
+                        openBatterySettings()
+                        result.success(null)
                     }
                     "consumePendingAction" -> {
                         dartHandlerReady = true
@@ -188,6 +191,17 @@ class MainActivity : FlutterFragmentActivity() {
             // Android 12+ throws ForegroundServiceStartNotAllowedException when
             // started from the background. The Dart side retries on resume.
             false
+        }
+    }
+
+    private fun openBatterySettings() {
+        val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:$packageName")
+        }
+        try {
+            startActivity(request)
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
     }
 

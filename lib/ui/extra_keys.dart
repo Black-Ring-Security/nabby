@@ -57,6 +57,7 @@ class ExtraKeysBar extends StatelessWidget {
       key('TAB', onTap: () => k(TerminalKey.tab)),
       key('CTRL', active: session.ctrlLatched, onTap: session.toggleCtrl),
       key('ALT', active: session.altLatched, onTap: session.toggleAlt),
+      key('SHIFT', active: session.shiftLatched, onTap: session.toggleShift),
       key('↑', repeat: true, onTap: () => k(TerminalKey.arrowUp)),
       key('↓', repeat: true, onTap: () => k(TerminalKey.arrowDown)),
       key('←', repeat: true, onTap: () => k(TerminalKey.arrowLeft)),
@@ -72,6 +73,8 @@ class ExtraKeysBar extends StatelessWidget {
       key('-', onTap: () => text('-')),
       key('|', onTap: () => text('|')),
       key('~', onTap: () => text('~')),
+      key('ENTER', onTap: () => k(TerminalKey.enter)),
+      key('BKSP', onTap: () => k(TerminalKey.backspace)),
       key('HOME', onTap: () => k(TerminalKey.home)),
       key('END', onTap: () => k(TerminalKey.end)),
       key('PGUP', onTap: () => k(TerminalKey.pageUp)),
@@ -188,7 +191,10 @@ class _KeyState extends State<_Key> {
     final fg = widget.active ? cs.onPrimary : cs.onSurface;
     return Semantics(
       button: true,
-      toggled: widget.label == 'CTRL' || widget.label == 'ALT'
+      toggled:
+          widget.label == 'CTRL' ||
+              widget.label == 'ALT' ||
+              widget.label == 'SHIFT'
           ? widget.active
           : null,
       label: widget.label.isEmpty ? null : widget.label,

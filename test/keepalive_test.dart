@@ -89,4 +89,9 @@ void main() {
         throw PlatformException(code: 'notifications_disabled');
     expect(await BackgroundKeepAlive.notifyDisconnect('Web', 'en'), isFalse);
   });
+
+  test('battery settings action is forwarded to Android', () async {
+    await BackgroundKeepAlive.openBatterySettings();
+    expect(calls.single.method, 'openBatterySettings');
+  });
 }

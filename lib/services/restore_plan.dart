@@ -8,10 +8,14 @@ import 'store.dart';
 
 class RestoreOptions {
   bool updateExisting = false;
+  final Set<String> updateProfileIds = {};
   bool includeCommands = false;
   bool includeHostKeys = false;
   bool replaceHostKeys = false;
   bool includeSettings = true;
+
+  bool updates(SshProfile profile) =>
+      updateExisting || updateProfileIds.contains(profile.id);
 }
 
 typedef HostKeyEntry = ({String host, String type, String fingerprint});
@@ -145,7 +149,7 @@ class RestorePlan {
   bool hasChanges(RestoreOptions choices) =>
       added.isNotEmpty ||
       newKeys.isNotEmpty ||
-      (choices.updateExisting && updated.isNotEmpty) ||
+      updated.any(choices.updates) ||
       (choices.includeSettings && document.settings != null) ||
       hostKeysFor(choices).isNotEmpty;
 
@@ -156,7 +160,7 @@ class RestorePlan {
   ) async {
     final hosts = <SshProfile>[];
     final current = {for (final p in store.profiles) p.id: p};
-    for (final source in [...added, if (choices.updateExisting) ...updated]) {
+    for (final source in [...added, ...updated.where(choices.updates)]) {
       final host = source.copy();
       final existing = current[host.id];
       if (existing != null && !existing.sameEndpoint(host)) {
@@ -182,23 +186,39 @@ class RestorePlan {
       }
       checked.addAll(path);
     }
-    for (final key in newKeys) {
-      if (store.keyById(key.key.id) != null) {
-        throw StateError('Key already exists');
-      }
-      await store.saveKey(key.key, pem: key.pem, passphrase: key.passphrase);
-    }
-    if (hosts.isNotEmpty) await store.mergeProfiles(hosts);
     final keys = hostKeysFor(choices);
-    if (keys.isNotEmpty) {
-      final changes = <String, Map<String, String>>{};
-      for (final entry in keys) {
-        (changes[entry.host] ??= {})[entry.type] = entry.fingerprint;
-      }
-      await store.mergeKnownHosts(changes, replace: choices.replaceHostKeys);
+    final changes = <String, Map<String, String>>{};
+    for (final entry in keys) {
+      (changes[entry.host] ??= {})[entry.type] = entry.fingerprint;
     }
-    if (choices.includeSettings && document.settings != null) {
-      await settings.applyBackup(document.settings!);
+    final settingsSnapshot = settings.toJson();
+    var settingsApplied = false;
+    try {
+      // Apply settings first. If storage fails afterwards, restore the exact
+      // previous settings snapshot before surfacing the import failure.
+      if (choices.includeSettings && document.settings != null) {
+        await settings.applyBackup(document.settings!);
+        settingsApplied = true;
+      }
+      await store.applyImport(
+        incomingProfiles: hosts,
+        incomingKeys: [
+          for (final key in newKeys)
+            (key: key.key, pem: key.pem, passphrase: key.passphrase),
+        ],
+        incomingKnownHosts: changes,
+        replaceKnownHosts: choices.replaceHostKeys,
+      );
+    } catch (_) {
+      if (settingsApplied) {
+        try {
+          await settings.applyBackup(settingsSnapshot);
+        } catch (_) {
+          // Keep the original import error. The settings writer has already
+          // attempted its own rollback and reports the failure to the caller.
+        }
+      }
+      rethrow;
     }
   }
 }

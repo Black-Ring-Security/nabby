@@ -64,6 +64,13 @@ void main() {
         generated.pem,
       );
       await expectLater(restored.unlock('another phrase'), throwsA(anything));
+      final detected = await BackupDocument.readAuto(
+        encrypted,
+        fileName: 'backup.json',
+      );
+      expect(detected.importSource, 'nabby');
+      expect(detected.profiles.single.address, existing.address);
+      expect(detected.encryptedKeys, isNotNull);
       expect(store.profiles, [existing]);
     },
   );
@@ -142,6 +149,23 @@ void main() {
     expect(store.profiles, hasLength(2));
     expect(await store.connectionPassword(plan.added.single), isNull);
     expect(await store.connectionPassword(existing), 'profile-credential');
+  });
+
+  test('conflict choices update only the selected existing hosts', () async {
+    final second = SshProfile(name: 'Database', host: 'db.test', user: 'demo');
+    await store.saveProfile(second, password: 'db-credential');
+    final firstEdit = existing.copy()..name = 'Gateway updated';
+    final secondEdit = second.copy()..name = 'Database updated';
+    final plan = RestorePlan(
+      BackupDocument(profiles: [firstEdit, secondEdit]),
+      store,
+    );
+    expect(plan.updated, hasLength(2));
+    final choices = RestoreOptions()..updateProfileIds.add(existing.id);
+    await plan.apply(store, settings, choices);
+    expect(store.profileById(existing.id)?.name, 'Gateway updated');
+    expect(store.profileById(second.id)?.name, 'Database');
+    expect(await store.connectionPassword(second), 'db-credential');
   });
 
   test(

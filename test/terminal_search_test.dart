@@ -36,6 +36,17 @@ void main() {
     expect(pastedLineCount('foo\r\nbar\rbaz\n'), 4);
   });
 
+  test('terminal extra-key modifiers include shift', () {
+    final session = FakeTerminalSession(SshProfile(host: 'one.test'), 'first');
+    session.toggleShift();
+    expect(session.shiftLatched, isTrue);
+    expect(session.applyLatches('a'), 'A');
+    expect(session.shiftLatched, isFalse);
+    session.toggleShift();
+    session.sendKey(TerminalKey.arrowUp);
+    expect(session.shiftLatched, isFalse);
+  });
+
   Future<(SessionManager, FakeTerminalSession)> workspace(
     WidgetTester tester, {
     String language = 'en',
@@ -94,6 +105,12 @@ void main() {
     expect(find.byType(TerminalScreen), findsNothing);
   });
 
+  testWidgets('terminal input uses the normal keyboard mode', (tester) async {
+    await workspace(tester);
+    final view = tester.widget<TerminalView>(find.byType(TerminalView));
+    expect(view.keyboardType, TextInputType.text);
+  });
+
   testWidgets('back, session dock and switcher keep the same tabs alive', (
     tester,
   ) async {
@@ -142,6 +159,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.attempts, 1);
       expect(manager.liveCount, 1);
+      expect(find.text('SHIFT'), findsOneWidget);
+      expect(find.text('ENTER'), findsOneWidget);
+      expect(find.text('BKSP'), findsOneWidget);
       await manager.settings.update((s) => s.locale = 'ar');
       tester.platformDispatcher.textScaleFactorTestValue = 1.8;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -167,7 +187,8 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async => call.method == 'Clipboard.getData'
-          ? {'text': 'line one\rline two'} : null,
+          ? {'text': 'line one\rline two'}
+          : null,
     );
     await tester.tap(find.byIcon(Icons.content_paste_rounded));
     await tester.pumpAndSettle();

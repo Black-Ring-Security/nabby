@@ -380,6 +380,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Shows a notification while sessions are open so Android keeps them alive';
 
   @override
+  String get backgroundBatterySettings =>
+      'Allow unrestricted background activity';
+
+  @override
+  String get backgroundBatterySettingsSubtitle =>
+      'Useful on Xiaomi and other phones that stop apps after a few seconds. Enable Autostart for Nabby too if your phone offers it.';
+
+  @override
   String get knownHosts => 'Known hosts';
 
   @override
@@ -403,6 +411,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get importFromTabbySubtitle =>
       'Pick config.yaml from Tabby desktop (~/.config/tabby/config.yaml)';
+
+  @override
+  String get importSshHosts => 'Import SSH hosts';
+
+  @override
+  String get importSshHostsSubtitle =>
+      'Tabby, Nabby, Termius, PuTTY, SecureCRT, MobaXterm, OpenSSH, JSON/CSV, or address lists';
 
   @override
   String get exportBackup => 'Export backup';
@@ -435,14 +450,25 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Imported $count SSH profiles from Tabby.',
-      one: 'Imported 1 SSH profile from Tabby.',
+      other: 'Imported $count SSH profiles.',
+      one: 'Imported 1 SSH profile.',
     );
     return '$_temp0';
   }
 
   @override
   String get passwordsAndKeysAgain => 'Passwords and keys must be added again.';
+
+  @override
+  String get externalImportSecrets =>
+      'Passwords and private keys are never copied from external imports.';
+
+  @override
+  String get importSourceWarnings => 'Some source settings need review.';
+
+  @override
+  String get chooseImportConflicts =>
+      'Choose which existing hosts to update. Hosts you leave unchecked stay unchanged.';
 
   @override
   String importFailed(String error) {

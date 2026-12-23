@@ -13,6 +13,7 @@ import 'keys_screen.dart';
 import 'linux_env_screen.dart';
 import 'profile_edit_screen.dart';
 import 'session_switcher.dart';
+import 'backup_actions.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -31,6 +32,9 @@ class _HomeScreenState extends State<HomeScreen> {
   final _collapsed = <String>{};
   bool _opening = false;
   bool _quickBusy = false;
+  String? _cachedSearchQuery;
+  int _cachedProfilesRevision = -1;
+  HostSearch? _cachedSearchResult;
 
   @override
   void dispose() {
@@ -89,11 +93,23 @@ class _HomeScreenState extends State<HomeScreen> {
     _updateSearch('');
   }
 
+  HostSearch _searchHosts(Store store) {
+    final query = _search.text;
+    if (_cachedSearchResult == null ||
+        _cachedSearchQuery != query ||
+        _cachedProfilesRevision != store.profilesRevision) {
+      _cachedSearchQuery = query;
+      _cachedProfilesRevision = store.profilesRevision;
+      _cachedSearchResult = HostSearch(store.profiles, query);
+    }
+    return _cachedSearchResult!;
+  }
+
   Future<void> _quickConnect() async {
     if (_quickBusy || _opening || _search.text.trim().isEmpty) return;
     final l10n = AppLocalizations.of(context);
     final store = context.read<Store>();
-    final result = HostSearch(store.profiles, _search.text);
+    final result = _searchHosts(store);
     if (result.saved != null) {
       _connect(result.saved!);
       return;
@@ -141,11 +157,17 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final store = context.watch<Store>();
-    final sessions = context.watch<SessionManager>();
+    final sessions = context.read<SessionManager>();
+    final workspaceVisible = context.select<SessionManager, bool>(
+      (manager) => manager.workspaceVisible,
+    );
+    final hasSessions = context.select<SessionManager, bool>(
+      (manager) => manager.sessions.isNotEmpty,
+    );
     final searching = _search.text.trim().isNotEmpty;
     final hasHosts = store.profiles.isNotEmpty;
-    final result = HostSearch(store.profiles, _search.text);
-    final filtered = result.matches;
+    final result = _searchHosts(store);
+    final filtered = List<SshProfile>.of(result.matches);
     final filter = searching ? _HostFilter.all : _filter;
     switch (filter) {
       case _HostFilter.favorites:
@@ -177,9 +199,9 @@ class _HomeScreenState extends State<HomeScreen> {
         MediaQuery.sizeOf(context).width >= 840 && hasHosts && !searching;
 
     return PopScope(
-      canPop: !searching || sessions.workspaceVisible,
+      canPop: !searching || workspaceVisible,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && !sessions.workspaceVisible) _clearSearch();
+        if (!popped && !workspaceVisible) _clearSearch();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -220,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        bottomNavigationBar: sessions.sessions.isNotEmpty && !searching
+        bottomNavigationBar: hasSessions && !searching
             ? const SessionDock()
             : null,
         body: SafeArea(
@@ -677,9 +699,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 4),
           TextButton.icon(
-            onPressed: () => SettingsScreen.importTabby(context),
+            onPressed: () => importSshHosts(context),
             icon: const Icon(Icons.file_upload_outlined, size: 19),
-            label: Text(l10n.importFromTabby),
+            label: Text(l10n.importSshHosts),
           ),
         ],
       ),
