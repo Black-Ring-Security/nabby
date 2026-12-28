@@ -140,7 +140,7 @@ jobs:
         run: |
           zypper --non-interactive install \
             clang cmake ninja pkg-config gtk3-devel libsecret-devel \
-            glib2-devel libepoxy-devel git curl xz patchelf rpm-build xorg-x11-server-Xvfb xauth
+            glib2-devel libepoxy-devel git curl xz patchelf rpm-build xorg-x11-server-Xvfb xauth bash
 
       - name: Install distribution build dependencies (Arch)
         if: matrix.name == 'arch'
@@ -171,7 +171,7 @@ jobs:
       # (OCI exec cannot find "sh"); invoke bash by absolute path.
       - name: Build Linux bundle
         if: matrix.name == 'opensuse'
-        shell: /bin/bash -e {0}
+        shell: bash
         run: |
           export PATH="/opt/flutter/bin:$PATH"
           flutter pub get
