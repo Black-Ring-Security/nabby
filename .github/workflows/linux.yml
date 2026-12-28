@@ -130,7 +130,7 @@ jobs:
       - name: Install distribution build dependencies
         if: matrix.name == 'fedora'
         run: |
-          dnf install -y \
+          dnf install -y --setopt=install_weak_deps=False \
             clang cmake ninja-build pkgconf-pkg-config \
             gtk3-devel libsecret-devel glib2-devel libepoxy-devel \
             git curl xz which rpm-build xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
@@ -161,7 +161,19 @@ jobs:
           git config --global --add safe.directory /opt/flutter
 
       - name: Build Linux bundle
+        if: matrix.name != 'opensuse'
         run: |
+          flutter pub get
+          flutter build linux --release
+          test -x build/linux/x64/release/bundle/nabby
+
+      # openSUSE's container image breaks step-shell lookup via PATH
+      # (OCI exec cannot find "sh"); invoke bash by absolute path.
+      - name: Build Linux bundle
+        if: matrix.name == 'opensuse'
+        shell: /bin/bash
+        run: |
+          export PATH="/opt/flutter/bin:$PATH"
           flutter pub get
           flutter build linux --release
           test -x build/linux/x64/release/bundle/nabby
