@@ -1,0 +1,14 @@
+Package: nabby
+Version: 1.1.7+9
+Section: net
+Priority: optional
+Architecture: amd64
+Maintainer: Black Ring Security
+Depends: libgtk-3-0t64 | libgtk-3-0, libglib2.0-0t64 | libglib2.0-0, libepoxy0, libsecret-1-0
+Homepage: https://black-ring-security.github.io/nabby/
+Description: Nabby - SSH terminal and SFTP client for Linux
+ Free, open source SSH terminal and SFTP file manager for Linux,
+ modelled after Tabby. Supports password, keyboard-interactive and
+ public-key authentication, host-key verification, SFTP browsing
+ and transfers, port forwarding, and local terminal sessions.
+Installed-Size: 0

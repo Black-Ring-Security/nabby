@@ -20,6 +20,16 @@
 - **Website**: https://black-ring-security.github.io/nabby/
 - **Privacy policy**: https://black-ring-security.github.io/nabby/privacy.html
 
+## Nabby for Linux (Beta)
+
+A Linux desktop build (1.1.7+9 Beta 1) is available from
+[GitHub Releases](https://github.com/Black-Ring-Security/nabby/releases)
+as a Debian package and a portable AppImage. It is a testing
+release: **Ubuntu 26.04 (x86_64) is the only verified platform** so
+far, and Windows/macOS builds are not available. See
+[LINUX_INSTALL.md](LINUX_INSTALL.md) for installation, uninstall,
+first-launch and beta-testing guidance.
+
 <p align="center">
   <img src="docs/assets/welcome.png" alt="Nabby home in dark mode with local shell, Ubuntu and SSH shortcuts" width="30%">
   <img src="docs/assets/hosts.png" alt="Grouped hosts with favorites and recent filters in light mode" width="30%">

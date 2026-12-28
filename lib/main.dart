@@ -8,10 +8,12 @@ import 'l10n/app_localizations.dart';
 import 'services/app_lock.dart';
 import 'services/color_schemes.dart';
 import 'services/keepalive.dart';
+import 'services/platform_info.dart';
 import 'services/session.dart';
 import 'services/settings.dart';
 import 'services/store.dart';
 import 'services/updates.dart';
+import 'ui/desktop/desktop_shell.dart';
 import 'ui/dialogs.dart';
 import 'ui/workspace.dart';
 
@@ -48,11 +50,15 @@ Future<void> main() async {
     );
   }
 
-  sessions.addListener(syncKeepAlive);
-  // Toggling "Stay connected in background" takes effect immediately.
-  settings.addListener(syncKeepAlive);
-  await BackgroundKeepAlive.init(onDisconnectAll: sessions.closeAll);
-  syncKeepAlive();
+  // The foreground-service keepalive is Android-only; desktop sockets
+  // stay open without it.
+  if (!isDesktopPlatform) {
+    sessions.addListener(syncKeepAlive);
+    // Toggling "Stay connected in background" takes effect immediately.
+    settings.addListener(syncKeepAlive);
+    await BackgroundKeepAlive.init(onDisconnectAll: sessions.closeAll);
+    syncKeepAlive();
+  }
   runApp(
     MultiProvider(
       providers: [
@@ -246,7 +252,7 @@ class _NabbyAppState extends State<NabbyApp> with WidgetsBindingObserver {
       darkTheme: NabbyApp._theme(Brightness.dark, accent),
       builder: (context, child) =>
           LockGate(child: child ?? const SizedBox.shrink()),
-      home: const Workspace(),
+      home: isDesktopPlatform ? const DesktopShell() : const Workspace(),
     );
   }
 }

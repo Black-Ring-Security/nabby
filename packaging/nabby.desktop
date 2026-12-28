@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nabby
+GenericName=SSH and SFTP Client
+Comment=Free, open source SSH terminal and SFTP file manager
+Exec=nabby %U
+Icon=nabby
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=ssh;sftp;terminal;remote;file transfer;
+StartupWMClass=com.blackringsecurity.nabby
+StartupNotify=true
