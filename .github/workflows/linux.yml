@@ -171,7 +171,7 @@ jobs:
       # (OCI exec cannot find "sh"); invoke bash by absolute path.
       - name: Build Linux bundle
         if: matrix.name == 'opensuse'
-        shell: bash
+        shell: /bin/bash -e {0}
         run: |
           export PATH="/opt/flutter/bin:$PATH"
           flutter pub get

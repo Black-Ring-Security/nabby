@@ -77,7 +77,7 @@ for size in 128 256 512; do
     %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/nabby.png
 done
 install -d %{buildroot}%{_bindir}
-ln -s ../lib/nabby/nabby %{buildroot}%{_bindir}/nabby
+ln -s %{_libdir}/nabby/nabby %{buildroot}%{_bindir}/nabby
 
 %files
 %license LICENSE
