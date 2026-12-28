@@ -67,7 +67,7 @@ jobs:
         run: |
           OUT_DIR="$GITHUB_WORKSPACE/dist-deb" packaging/build-deb.sh
           dpkg-deb --info dist-deb/*.deb | grep -E "^ Package: nabby$"
-          dpkg-deb -c dist-deb/*.deb | grep -E "usr/bin/nabby$"
+          dpkg-deb -c dist-deb/*.deb | grep -E "usr/bin/nabby( ->|$)"
           dpkg-deb -c dist-deb/*.deb | grep -E "usr/share/applications/nabby.desktop$"
           desktop-file-validate packaging/nabby.desktop
 
@@ -135,7 +135,7 @@ jobs:
         run: |
           zypper --non-interactive install \
             clang cmake ninja pkg-config gtk3-devel libsecret-devel \
-            glib2-devel libepoxy-devel git curl xz rpm-build xvfb xauth
+            glib2-devel libepoxy-devel git curl xz rpm-build xorg-x11-server-Xvfb xauth
 
       - name: Install distribution build dependencies (Arch)
         if: matrix.name == 'arch'
@@ -153,6 +153,7 @@ jobs:
           tar -xJf /tmp/flutter.tar.xz -C /opt
           echo "/opt/flutter/bin" >> "$GITHUB_PATH"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /opt/flutter
 
       - name: Build Linux bundle
         run: |
