@@ -97,6 +97,11 @@ jobs:
     name: Container smoke (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    env:
+      # Some container images (openSUSE) start steps without a sane
+      # PATH, which breaks even locating `sh`; pin a standard one.
+      # The Flutter SDK step appends /opt/flutter/bin via GITHUB_PATH.
+      PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     strategy:
       fail-fast: false
       matrix:
@@ -128,7 +133,7 @@ jobs:
           dnf install -y \
             clang cmake ninja-build pkgconf-pkg-config \
             gtk3-devel libsecret-devel glib2-devel libepoxy-devel \
-            git curl xz rpm-build xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
+            git curl xz which rpm-build xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
 
       - name: Install distribution build dependencies
         if: matrix.name == 'opensuse'
@@ -199,8 +204,15 @@ jobs:
 
       - name: Headless launch smoke (Xvfb, not a desktop-runtime proof)
         run: |
-          timeout 20 xvfb-run -a /usr/bin/nabby > /tmp/nabby-smoke.log 2>&1 || true
-          grep -q "Impeller" /tmp/nabby-smoke.log
+          # Success = the app stays alive for the full timeout (exit
+          # 124 from timeout(1)); any other exit is a real crash.
+          # Renderer log lines vary by GL stack, so do not grep them.
+          set +e
+          timeout 20 xvfb-run -a /usr/bin/nabby > /tmp/nabby-smoke.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/nabby-smoke.log || true
+          test "$rc" -eq 124
 
       - name: Remove package inside container
         if: matrix.name == 'debian13'

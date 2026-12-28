@@ -64,6 +64,7 @@ for size in 128 256 512; do
   install -Dpm0644 icons/hicolor/${size}x${size}/apps/nabby.png \
     %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/nabby.png
 done
+install -d %{buildroot}%{_bindir}
 ln -s ../lib/nabby/nabby %{buildroot}%{_bindir}/nabby
 
 %files
