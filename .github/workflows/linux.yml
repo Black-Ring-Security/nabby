@@ -133,14 +133,14 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             clang cmake ninja-build pkgconf-pkg-config \
             gtk3-devel libsecret-devel glib2-devel libepoxy-devel \
-            git curl xz which rpm-build xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
+            git curl xz which patchelf rpm-build xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
 
       - name: Install distribution build dependencies
         if: matrix.name == 'opensuse'
         run: |
           zypper --non-interactive install \
             clang cmake ninja pkg-config gtk3-devel libsecret-devel \
-            glib2-devel libepoxy-devel git curl xz rpm-build xorg-x11-server-Xvfb xauth
+            glib2-devel libepoxy-devel git curl xz patchelf rpm-build xorg-x11-server-Xvfb xauth
 
       - name: Install distribution build dependencies (Arch)
         if: matrix.name == 'arch'
@@ -171,7 +171,7 @@ jobs:
       # (OCI exec cannot find "sh"); invoke bash by absolute path.
       - name: Build Linux bundle
         if: matrix.name == 'opensuse'
-        shell: /bin/bash
+        shell: bash
         run: |
           export PATH="/opt/flutter/bin:$PATH"
           flutter pub get

@@ -20,6 +20,9 @@ Source0:        nabby-%{version}.tar.gz
 ExclusiveArch:  x86_64
 BuildArch:      x86_64
 
+# Prebuilt bundle carries no debug info; skip debuginfo generation.
+%global debug_package %{nil}
+
 # Runtime dependencies, by distribution family. The Flutter bundle
 # links these system libraries directly (libgtk-3, libglib/gio/gobject,
 # libepoxy via libflutter_linux_gtk, libsecret via the secure-storage
@@ -59,6 +62,15 @@ local terminal sessions.
 %install
 install -Dpm0755 nabby %{buildroot}%{_libdir}/nabby/nabby
 cp -a lib data %{buildroot}%{_libdir}/nabby/
+# Plugin libraries built by Flutter carry a build-machine RUNPATH
+# (the ephemeral .plugin_symlinks dir) that Fedora's rpath check
+# rejects. Runtime resolution uses the binary's $ORIGIN/lib RUNPATH,
+# so drop the stale entries when patchelf is available.
+if command -v patchelf >/dev/null 2>&1; then
+  for lib in %{buildroot}%{_libdir}/nabby/lib/*.so; do
+    patchelf --remove-rpath "$lib"
+  done
+fi
 install -Dpm0644 nabby.desktop %{buildroot}%{_datadir}/applications/nabby.desktop
 for size in 128 256 512; do
   install -Dpm0644 icons/hicolor/${size}x${size}/apps/nabby.png \
