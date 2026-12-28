@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm/xterm.dart';
 
 import 'color_schemes.dart';
+import 'platform_info.dart';
 import 'sftp_files.dart';
 
 /// Global app settings, mirroring the relevant parts of Tabby's terminal config.
@@ -35,7 +36,9 @@ class AppSettings extends ChangeNotifier {
   String cursor = 'block';
   int scrollback = 10000;
   bool keepScreenOn = true;
-  bool showExtraKeys = true;
+  // Extra keys help on touch keyboards; off by default on desktop. A saved
+  // preference (when present) still wins via _apply below.
+  bool showExtraKeys = !isDesktopPlatform;
   bool vibrateOnBell = true;
   bool warnOnMultilinePaste = true;
   bool backgroundService = true;

@@ -6,6 +6,7 @@ import 'package:in_app_update/in_app_update.dart';
 import 'package:provider/provider.dart';
 
 import '../ui/dialogs.dart';
+import 'platform_info.dart';
 import 'session.dart';
 
 /// Automatic checks never take focus from a terminal or an SSH prompt.
@@ -14,6 +15,8 @@ class Updates {
   static bool _busy = false;
 
   static Future<void> check({bool manual = false}) async {
+    // Play in-app updates exist only on Android; desktop has no checker.
+    if (!isAndroidPlatform) return;
     final strings = dialogStrings;
     if (strings == null) return;
     if (_busy) {

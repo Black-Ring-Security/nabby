@@ -1,0 +1,226 @@
+name: Linux Desktop CI
+
+# Independent from the Android workflows (ci.yml / release.yml are
+# untouched): builds and packaging-validates the Linux desktop app.
+# No releases are published and no artifacts are uploaded; jobs only
+# prove that the build and the package formats are well-formed.
+
+on:
+  push:
+    branches: [feature/linux-desktop, main, 'release/linux-*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and package (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev libsecret-1-dev desktop-file-utils rpm
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.8'
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Exercise SSH and SFTP on loopback
+        run: |
+          if ! command -v sshd >/dev/null || ! command -v ssh-keygen >/dev/null; then
+            sudo apt-get install -y openssh-server openssh-client
+          fi
+          sudo install -d -m 0755 /run/sshd
+          tool/test_ssh.sh
+
+      - name: Build Linux release
+        run: flutter build linux --release
+
+      - name: Verify bundle contents and architecture
+        run: |
+          B=build/linux/x64/release/bundle
+          test -x "$B/nabby"
+          test -f "$B/lib/libflutter_linux_gtk.so"
+          test -d "$B/data/flutter_assets"
+          readelf -h "$B/nabby" | grep -q "Advanced Micro Devices X86-64"
+          ls -lh "$B" "$B/lib"
+
+      - name: Build and validate Debian package
+        run: |
+          OUT_DIR="$GITHUB_WORKSPACE/dist-deb" packaging/build-deb.sh
+          dpkg-deb --info dist-deb/*.deb | grep -E "^ Package: nabby$"
+          dpkg-deb -c dist-deb/*.deb | grep -E "usr/bin/nabby$"
+          dpkg-deb -c dist-deb/*.deb | grep -E "usr/share/applications/nabby.desktop$"
+          desktop-file-validate packaging/nabby.desktop
+
+      - name: Build and validate RPM package
+        run: |
+          OUT_DIR="$GITHUB_WORKSPACE/dist-rpm" packaging/rpm/build-rpm.sh
+          rpm -qpi dist-rpm/*.rpm | grep -E "^Name +: nabby$"
+          rpm -qlp dist-rpm/*.rpm | grep -E "/usr/lib64/nabby/nabby$|/usr/lib/nabby/nabby$"
+          rpm -qlp dist-rpm/*.rpm | grep -E "applications/nabby.desktop$"
+
+      - name: Validate Arch packaging (static; makepkg is absent here)
+        run: |
+          bash -n packaging/arch/PKGBUILD
+          OUT_DIR="$GITHUB_WORKSPACE/dist-arch" packaging/arch/build-arch.sh
+          grep -Eq "^sha256sums=\\('[0-9a-f]{64}'\\)" dist-arch/PKGBUILD.generated
+          test -f dist-arch/nabby-1.1.7.tar.gz
+
+      - name: Validate AppImage staging
+        run: |
+          OUT_DIR="$GITHUB_WORKSPACE/dist-appimage" packaging/build-appimage.sh
+          test -x dist-appimage/Nabby.AppDir/AppRun
+          test -x dist-appimage/Nabby.AppDir/usr/share/nabby/nabby
+          grep -q "LD_LIBRARY_PATH" dist-appimage/Nabby.AppDir/AppRun
+          test -L dist-appimage/Nabby.AppDir/usr/bin/nabby
+
+  matrix:
+    name: Container smoke (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian13
+            image: debian:13
+          - name: fedora
+            image: fedora:42
+          - name: opensuse
+            image: opensuse/tumbleweed
+          - name: arch
+            image: archlinux/archlinux:latest
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install distribution build dependencies
+        if: matrix.name == 'debian13'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev \
+            git curl xz-utils xvfb xauth
+
+      - name: Install distribution build dependencies
+        if: matrix.name == 'fedora'
+        run: |
+          dnf install -y \
+            clang cmake ninja-build pkgconf-pkg-config \
+            gtk3-devel libsecret-devel glib2-devel libepoxy-devel \
+            git curl xz rpm-build xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
+
+      - name: Install distribution build dependencies
+        if: matrix.name == 'opensuse'
+        run: |
+          zypper --non-interactive install \
+            clang cmake ninja pkg-config gtk3-devel libsecret-devel \
+            glib2-devel libepoxy-devel git curl xz rpm-build xvfb xauth
+
+      - name: Install distribution build dependencies (Arch)
+        if: matrix.name == 'arch'
+        run: |
+          pacman -Syu --noconfirm base-devel clang cmake ninja pkgconf \
+            gtk3 glib2 libepoxy libsecret git curl xz unzip \
+            xorg-server-xvfb xorg-xauth dbus
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+
+      - name: Install Flutter SDK (container-local)
+        run: |
+          curl -fsSL -o /tmp/flutter.tar.xz \
+            https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.44.8-stable.tar.xz
+          tar -xJf /tmp/flutter.tar.xz -C /opt
+          echo "/opt/flutter/bin" >> "$GITHUB_PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build Linux bundle
+        run: |
+          flutter pub get
+          flutter build linux --release
+          test -x build/linux/x64/release/bundle/nabby
+
+      - name: Build and validate Debian package
+        if: matrix.name == 'debian13'
+        run: |
+          OUT_DIR="$GITHUB_WORKSPACE/dist-deb" packaging/build-deb.sh
+          dpkg-deb --info dist-deb/*.deb | grep -E "^ Package: nabby$"
+
+      - name: Build and validate RPM package
+        if: matrix.name == 'fedora' || matrix.name == 'opensuse'
+        run: |
+          OUT_DIR="$GITHUB_WORKSPACE/dist-rpm" packaging/rpm/build-rpm.sh
+          rpm -qpi dist-rpm/*.rpm | grep -E "^Name +: nabby$"
+          rpm -qlp dist-rpm/*.rpm | grep -E "applications/nabby.desktop$"
+
+      - name: Build Arch package with makepkg (as builder user)
+        if: matrix.name == 'arch'
+        run: |
+          su - builder -c 'cd "$1" && OUT_DIR="$1/dist-arch" packaging/arch/build-arch.sh' _ "$GITHUB_WORKSPACE"
+          ls dist-arch/*.pkg.tar.zst
+          pacman -Qip dist-arch/*.pkg.tar.zst | grep -E "^Name +: nabby$"
+
+      - name: Install package inside container
+        if: matrix.name == 'debian13'
+        run: apt-get install -y ./dist-deb/*.deb
+
+      - name: Install package inside container
+        if: matrix.name == 'fedora'
+        run: dnf install -y ./dist-rpm/*.rpm
+
+      - name: Install package inside container
+        if: matrix.name == 'opensuse'
+        run: zypper --non-interactive install ./dist-rpm/*.rpm
+
+      - name: Install package inside container
+        if: matrix.name == 'arch'
+        run: pacman -U --noconfirm dist-arch/*.pkg.tar.zst
+
+      - name: Headless launch smoke (Xvfb, not a desktop-runtime proof)
+        run: |
+          timeout 20 xvfb-run -a /usr/bin/nabby > /tmp/nabby-smoke.log 2>&1 || true
+          grep -q "Impeller" /tmp/nabby-smoke.log
+
+      - name: Remove package inside container
+        if: matrix.name == 'debian13'
+        run: |
+          apt-get remove -y nabby
+          test ! -e /usr/bin/nabby
+
+      - name: Remove package inside container
+        if: matrix.name == 'fedora'
+        run: |
+          dnf remove -y nabby
+          test ! -e /usr/bin/nabby
+
+      - name: Remove package inside container
+        if: matrix.name == 'opensuse'
+        run: |
+          zypper --non-interactive remove nabby
+          test ! -e /usr/bin/nabby
+
+      - name: Remove package inside container
+        if: matrix.name == 'arch'
+        run: |
+          pacman -R --noconfirm nabby
+          test ! -e /usr/bin/nabby

@@ -6,7 +6,9 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../models/host_search.dart';
 import '../models/profile.dart';
+import '../services/platform_info.dart';
 import '../services/session.dart';
+import 'desktop/desktop_tokens.dart';
 import '../services/store.dart';
 
 enum TabAction { terminal, files, edit, duplicate, local, linux }
@@ -88,12 +90,13 @@ class _NewTabSheetState extends State<_NewTabSheet> {
           subtitle: Text(l10n.androidShell),
           onTap: () => _choose(TabAction.local),
         ),
-        ListTile(
-          leading: const Icon(Icons.layers_outlined),
-          title: Text(l10n.linuxEnv),
-          subtitle: const Text('Ubuntu'),
-          onTap: () => _choose(TabAction.linux),
-        ),
+        if (!isDesktopPlatform)
+          ListTile(
+            leading: const Icon(Icons.layers_outlined),
+            title: Text(l10n.linuxEnv),
+            subtitle: const Text('Ubuntu'),
+            onTap: () => _choose(TabAction.linux),
+          ),
         if (hosts.isNotEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
@@ -158,7 +161,7 @@ class _NewTabSheetState extends State<_NewTabSheet> {
       ),
     );
 
-    return Padding(
+    final sheetPadding = Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: SafeArea(
         top: false,
@@ -249,6 +252,15 @@ class _NewTabSheetState extends State<_NewTabSheet> {
             );
           },
         ),
+      ),
+    );
+    if (!isDesktopPlatform) return sheetPadding;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: DesktopTokens.sheetMaxWidth,
+        ),
+        child: sheetPadding,
       ),
     );
   }

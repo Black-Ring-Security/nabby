@@ -11,6 +11,7 @@ import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
 import '../services/import_file.dart';
 import '../services/keys.dart';
+import '../services/platform_info.dart';
 import '../services/store.dart';
 import 'dialogs.dart';
 
@@ -326,12 +327,14 @@ class KeysScreen extends StatelessWidget {
                   label: Text(l10n.copyPublicKey),
                   onPressed: () => Navigator.pop(ctx, _KeyAction.copy),
                 ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.share_outlined),
-                  label: Text(l10n.sharePublicKey),
-                  onPressed: () => Navigator.pop(ctx, _KeyAction.share),
-                ),
+                if (!isDesktopPlatform) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.share_outlined),
+                    label: Text(l10n.sharePublicKey),
+                    onPressed: () => Navigator.pop(ctx, _KeyAction.share),
+                  ),
+                ],
               ],
             ),
           ),
@@ -426,10 +429,11 @@ class KeysScreen extends StatelessWidget {
                           value: _KeyAction.copy,
                           child: Text(l10n.copyPublicKey),
                         ),
-                        PopupMenuItem(
-                          value: _KeyAction.share,
-                          child: Text(l10n.sharePublicKey),
-                        ),
+                        if (!isDesktopPlatform)
+                          PopupMenuItem(
+                            value: _KeyAction.share,
+                            child: Text(l10n.sharePublicKey),
+                          ),
                         PopupMenuItem(
                           value: _KeyAction.rename,
                           child: Text(l10n.rename),

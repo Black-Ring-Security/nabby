@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabby/main.dart';
 import 'package:nabby/services/app_lock.dart';
+import 'package:nabby/services/platform_info.dart';
 import 'package:nabby/services/session.dart';
 import 'package:nabby/services/settings.dart';
 import 'package:nabby/services/store.dart';
@@ -18,6 +19,10 @@ Future<Store> pumpNabby(
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
+  // Tests simulate the Android app (mocked Android channels) even when the
+  // host running flutter test is a Linux desktop.
+  platformOverrideForTest = TargetPlatform.android;
+  addTearDown(() => platformOverrideForTest = null);
   PackageInfo.setMockInitialValues(
     appName: 'Nabby',
     packageName: 'com.blackringsecurity.nabby',

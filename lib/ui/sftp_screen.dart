@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import '../l10n/app_localizations.dart';
 import '../models/profile.dart';
 import '../services/downloads.dart';
+import '../services/platform_info.dart';
 import '../services/session.dart';
 import '../services/sftp_files.dart';
 import '../services/sftp_transfer.dart';
@@ -747,14 +748,15 @@ class _SftpScreenState extends State<SftpScreen> {
                     _download(e, dir);
                   },
                 ),
-                ListTile(
-                  leading: const Icon(Icons.open_in_new),
-                  title: Text(l10n.openWithShare),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _download(e, dir, share: true);
-                  },
-                ),
+                if (!isDesktopPlatform)
+                  ListTile(
+                    leading: const Icon(Icons.open_in_new),
+                    title: Text(l10n.openWithShare),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _download(e, dir, share: true);
+                    },
+                  ),
               ],
               ListTile(
                 leading: const Icon(Icons.drive_file_rename_outline),

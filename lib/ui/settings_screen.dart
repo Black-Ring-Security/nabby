@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../services/app_lock.dart';
 import '../services/color_schemes.dart';
 import '../services/keepalive.dart';
+import '../services/platform_info.dart';
 import '../services/settings.dart';
 import '../services/store.dart';
 import '../services/updates.dart';
@@ -68,7 +69,12 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: Text(l10n.settings)),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+          constraints: BoxConstraints(
+            maxWidth:
+                isDesktopPlatform && MediaQuery.sizeOf(context).width > 760
+                ? 1040
+                : 720,
+          ),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 48),
             children: [
@@ -166,31 +172,34 @@ class SettingsScreen extends StatelessWidget {
                   onChoose: (v) => s.update((x) => x.cursor = v),
                 ),
                 const Divider(indent: 16, endIndent: 16),
-                ListTile(
-                  title: Text(l10n.linuxEnv),
-                  subtitle: Text(l10n.linuxEnvSubtitle),
-                  leading: const Icon(Icons.layers_outlined),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const LinuxEnvScreen()),
+                if (!isDesktopPlatform)
+                  ListTile(
+                    title: Text(l10n.linuxEnv),
+                    subtitle: Text(l10n.linuxEnvSubtitle),
+                    leading: const Icon(Icons.layers_outlined),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const LinuxEnvScreen()),
+                    ),
                   ),
-                ),
                 SwitchListTile(
                   title: Text(l10n.extraKeysBar),
                   subtitle: Text(l10n.extraKeysBarSubtitle),
                   value: s.showExtraKeys,
                   onChanged: (v) => s.update((x) => x.showExtraKeys = v),
                 ),
-                SwitchListTile(
-                  title: Text(l10n.keepScreenOn),
-                  value: s.keepScreenOn,
-                  onChanged: (v) => s.update((x) => x.keepScreenOn = v),
-                ),
-                SwitchListTile(
-                  title: Text(l10n.vibrateOnBell),
-                  value: s.vibrateOnBell,
-                  onChanged: (v) => s.update((x) => x.vibrateOnBell = v),
-                ),
+                if (!isDesktopPlatform)
+                  SwitchListTile(
+                    title: Text(l10n.keepScreenOn),
+                    value: s.keepScreenOn,
+                    onChanged: (v) => s.update((x) => x.keepScreenOn = v),
+                  ),
+                if (!isDesktopPlatform)
+                  SwitchListTile(
+                    title: Text(l10n.vibrateOnBell),
+                    value: s.vibrateOnBell,
+                    onChanged: (v) => s.update((x) => x.vibrateOnBell = v),
+                  ),
                 SwitchListTile(
                   title: Text(l10n.warnOnMultilinePaste),
                   value: s.warnOnMultilinePaste,
@@ -221,19 +230,21 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ]),
               _section(context, l10n.connection, [
-                SwitchListTile(
-                  title: Text(l10n.stayConnectedInBackground),
-                  subtitle: Text(l10n.stayConnectedInBackgroundSubtitle),
-                  value: s.backgroundService,
-                  onChanged: (v) => s.update((x) => x.backgroundService = v),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.battery_alert_outlined),
-                  title: Text(l10n.backgroundBatterySettings),
-                  subtitle: Text(l10n.backgroundBatterySettingsSubtitle),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: BackgroundKeepAlive.openBatterySettings,
-                ),
+                if (!isDesktopPlatform)
+                  SwitchListTile(
+                    title: Text(l10n.stayConnectedInBackground),
+                    subtitle: Text(l10n.stayConnectedInBackgroundSubtitle),
+                    value: s.backgroundService,
+                    onChanged: (v) => s.update((x) => x.backgroundService = v),
+                  ),
+                if (!isDesktopPlatform)
+                  ListTile(
+                    leading: const Icon(Icons.battery_alert_outlined),
+                    title: Text(l10n.backgroundBatterySettings),
+                    subtitle: Text(l10n.backgroundBatterySettingsSubtitle),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: BackgroundKeepAlive.openBatterySettings,
+                  ),
                 ListTile(
                   title: Text(l10n.knownHosts),
                   subtitle: Text(l10n.savedHostKeys(store.knownHosts.length)),
@@ -302,11 +313,12 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.system_update_outlined),
-                  title: Text(l10n.checkForUpdates),
-                  onTap: () => Updates.check(manual: true),
-                ),
+                if (!isDesktopPlatform)
+                  ListTile(
+                    leading: const Icon(Icons.system_update_outlined),
+                    title: Text(l10n.checkForUpdates),
+                    onTap: () => Updates.check(manual: true),
+                  ),
                 ListTile(
                   leading: const Icon(Icons.gavel_outlined),
                   title: Text(l10n.openSourceLicenses),

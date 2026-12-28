@@ -1,0 +1,60 @@
+# Maintainer: Black Ring Security
+#
+# Binary repackaging PKGBUILD: installs the prebuilt Flutter Linux
+# bundle (no compilation during package build). The source tarball is
+# produced by packaging/arch/build-arch.sh (same layout as the RPM
+# source tarball); build-arch.sh substitutes the real SHA-256 for the
+# placeholder below in its working copy.
+#
+# Version mapping: pubspec.yaml carries 1.1.7+9; the '+' build number
+# is expressed as pkgrel=9 to follow Arch versioning conventions.
+pkgname=nabby
+pkgver=1.1.7
+pkgrel=9
+pkgdesc="SSH terminal and SFTP client for Linux"
+arch=('x86_64')
+url="https://black-ring-security.github.io/nabby/"
+license=('MIT')
+
+# Runtime libraries the bundled ELF objects link directly:
+#   libgtk-3.so.0  (binary + libflutter_linux_gtk)
+#   libglib/gio/gobject (GTK stack + secure-storage plugin)
+#   libepoxy.so.0  (libflutter_linux_gtk)
+#   libsecret-1.so.0 (flutter_secure_storage_linux plugin)
+depends=('gtk3' 'glib2' 'libepoxy' 'libsecret')
+
+# Desktop-integration providers. Not mandatory: the app runs without
+# them, but file choosers use xdg-desktop-portal when present and
+# saved credentials need a Secret Service provider (either works).
+optdepends=('xdg-desktop-portal: file chooser portal integration'
+            'xdg-desktop-portal-gtk: GTK file chooser portal backend'
+            'gnome-keyring: Secret Service provider for saved credentials (GNOME)'
+            'kwallet: Secret Service provider for saved credentials (KDE)')
+
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('__SOURCE_SHA256__')
+
+# Prebuilt Flutter bundle: do not strip (AOT library) and do not split
+# debug packages from objects this PKGBUILD did not compile.
+options=(!strip !debug)
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  install -D -m755 nabby "$pkgdir/usr/lib/$pkgname/nabby"
+  cp -a lib data "$pkgdir/usr/lib/$pkgname/"
+
+  install -d "$pkgdir/usr/bin"
+  ln -s "../lib/$pkgname/nabby" "$pkgdir/usr/bin/$pkgname"
+
+  install -D -m644 nabby.desktop \
+    "$pkgdir/usr/share/applications/nabby.desktop"
+
+  local size
+  for size in 128 256 512; do
+    install -D -m644 "icons/hicolor/${size}x${size}/apps/nabby.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/nabby.png"
+  done
+
+  install -D -m644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

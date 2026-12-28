@@ -59,7 +59,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final enabled = widget.visible && context.read<AppSettings>().keepScreenOn;
     if (enabled == _awake) return;
     _awake = enabled;
-    WakelockPlus.toggle(enable: enabled);
+    unawaited(_setWakelock(enabled));
+  }
+
+  Future<void> _setWakelock(bool enabled) async {
+    try {
+      await WakelockPlus.toggle(enable: enabled);
+    } catch (_) {
+      // wakelock_plus has no Linux implementation; screen-on is moot there.
+    }
   }
 
   @override
@@ -87,7 +95,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   @override
   void dispose() {
-    if (_awake) WakelockPlus.disable();
+    if (_awake) unawaited(_setWakelock(false));
     for (final f in _focus.values) {
       f.dispose();
     }

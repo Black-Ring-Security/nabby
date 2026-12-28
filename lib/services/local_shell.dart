@@ -73,7 +73,8 @@ class LocalTerminalSession extends InteractiveTerminalSession {
     data = applyLatches(data);
     final pty = _pty;
     if (pty == null) {
-      if ((state == SessionState.disconnected || state == SessionState.failed) &&
+      if ((state == SessionState.disconnected ||
+              state == SessionState.failed) &&
           (data == '\r' || data == '\n')) {
         connect();
       }
@@ -124,18 +125,26 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         _log('● Linux env · Ubuntu (proot)');
         _log('  HOME=~');
         _log('  proot: ${env.prootBin.uri.pathSegments.last}');
-        _log('  loader: ${File(hostEnv['PROOT_LOADER']!).uri.pathSegments.last}');
+        _log(
+          '  loader: ${File(hostEnv['PROOT_LOADER']!).uri.pathSegments.last}',
+        );
         _log('  equivalent to: proot-distro login ubuntu');
       } else {
         executable = Platform.isAndroid
             ? '/system/bin/sh'
             : (Platform.environment['SHELL'] ?? 'bash');
-        // Start an interactive shell with ~ prompt under app $HOME.
-        if (linuxEnv?.homePath == null) {
-          await linuxEnv?.refresh();
+        // Android: sandboxed app $HOME with a ~ prompt. Desktop keeps the
+        // user's real HOME (and their shell startup files) untouched.
+        final String home;
+        if (Platform.isAndroid) {
+          if (linuxEnv?.homePath == null) {
+            await linuxEnv?.refresh();
+          }
+          if (_closed) return;
+          home = linuxEnv?.homePath ?? Directory.systemTemp.path;
+        } else {
+          home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
         }
-        if (_closed) return;
-        final home = linuxEnv?.homePath ?? Directory.systemTemp.path;
         arguments = Platform.isAndroid
             ? [
                 '-c',
@@ -146,7 +155,7 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         environment = {
           'TERM': profile.term.isEmpty ? 'xterm-256color' : profile.term,
           'HOME': home,
-          'PS1': '~ \$ ',
+          if (Platform.isAndroid) 'PS1': '~ \$ ',
           'PATH': Platform.isAndroid
               ? '/system/bin:/system/xbin:/vendor/bin'
               : (Platform.environment['PATH'] ?? '/usr/bin:/bin'),
@@ -181,9 +190,7 @@ class LocalTerminalSession extends InteractiveTerminalSession {
         _outSub = null;
         if (_closed) return;
         state = SessionState.disconnected;
-        terminal.write(
-          '\r\n\x1b[33m● Session closed (exit $code)\x1b[0m\r\n',
-        );
+        terminal.write('\r\n\x1b[33m● Session closed (exit $code)\x1b[0m\r\n');
         terminal.write('\x1b[36mPress Enter to restart\x1b[0m\r\n');
         notifyListeners();
       });

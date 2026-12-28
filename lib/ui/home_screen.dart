@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../models/host_search.dart';
 import '../models/profile.dart';
+import '../services/platform_info.dart';
 import '../services/session.dart';
 import '../services/store.dart';
 import 'dialogs.dart';
@@ -242,7 +243,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        bottomNavigationBar: hasSessions && !searching
+        // Desktop shows open sessions in the sidebar instead of this dock.
+        bottomNavigationBar: hasSessions && !searching && !isDesktopPlatform
             ? const SessionDock()
             : null,
         body: SafeArea(
@@ -811,6 +813,9 @@ class _Launchers extends StatelessWidget {
       l10n.ubuntuLabel,
       onLinux,
     );
+    // The proot Ubuntu environment only makes sense on Android phones;
+    // desktop users already have a native shell (the local terminal tile).
+    if (isDesktopPlatform) return local;
     return LayoutBuilder(
       builder: (context, bounds) {
         if (bounds.maxWidth < MediaQuery.textScalerOf(context).scale(260)) {
